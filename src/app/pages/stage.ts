@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
@@ -189,7 +190,9 @@ type Tab = 'results' | 'bracket' | 'qual';
           <section class="install" id="map-install">
             <h2 class="h2"><sup class="fn" aria-hidden="true">*</sup> {{ 'stage.installTitle' | transloco }}</h2>
             <ol class="steps">
-              @for (step of installSteps(); track $index) { <li>{{ step }}</li> }
+              @for (step of installSteps(); track $index) {
+                <li><span>@for (p of stepParts(step); track $index) {@if (p.link && nextMod(); as nm) {<a class="step-link" [href]="nm" target="_blank" rel="noopener">{{ p.t }}</a>} @else {{{ p.t }}}}</span></li>
+              }
             </ol>
           </section>
         }
@@ -239,6 +242,7 @@ type Tab = 'results' | 'bracket' | 'qual';
     .steps { margin: 16px 0 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 10px; max-width: 720px; }
     .steps li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; align-items: baseline; gap: 12px; color: var(--ink-muted); }
     .steps li::before { content: counter(step, decimal-leading-zero); font: 500 13px var(--mono); color: var(--primary); }
+    .step-link { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
     .tabs button {
       padding: 8px 18px; border: 0; border-radius: var(--r-pill); background: none; color: var(--ink-muted); font: 500 14px var(--font); cursor: pointer;
       transition: background-color var(--base), color var(--fast);
@@ -293,16 +297,24 @@ export class StagePage implements OnInit {
     const keys: Round[] = ['r32', 'r16', 'qf', 'sf', 'third', 'final'];
     return Object.fromEntries(keys.map((k) => [k, this.t.translate('round.' + k)])) as Record<Round, string>;
   });
-  /** шаги инструкции по установке — каждая строка перевода = шаг */
-  protected readonly installSteps = computed<string[]>(() => {
-    this.lang();
-    return (this.t.translate<string>('stage.installText') || '').split('\n').filter(Boolean);
-  });
+  /** шаги инструкции по установке — каждая строка перевода = шаг; selectTranslate, не translate(): словарь грузится асинхронно */
+  private readonly installText = toSignal(this.t.selectTranslate<string>('stage.installText'), { initialValue: '' });
+  protected readonly installSteps = computed<string[]>(() =>
+    (this.installText() || '').split('\n').filter((s) => s && !s.startsWith('stage.')),
+  );
 
   /** сноска «* как установить» — мягкий скролл к инструкции внизу страницы */
   protected toInstall() {
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.getElementById('map-install')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  /** [текст] в шаге инструкции = ссылка на Discord-канал мода NeXT (квадратные скобки в переводе) */
+  protected stepParts(step: string): { t: string; link: boolean }[] {
+    return step
+      .split(/\[([^\]]+)\]/)
+      .map((t, i) => ({ t, link: i % 2 === 1 }))
+      .filter((p) => p.t);
   }
 
   constructor() {

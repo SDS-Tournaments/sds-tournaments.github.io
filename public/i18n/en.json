@@ -276,7 +276,7 @@
     "customMapMod": "NeXT mod on Discord",
     "customMapHow": "how to install",
     "installTitle": "How to install the map",
-    "installText": "Download the map archive using the button above (Yandex Disk) and unpack it.\nInstall the NeXT mod — the map won't appear in the game without it. The mod file and help are in our Discord channel.\nCopy the map folder into the NeXT mods folder (the exact path is pinned in the channel).\nLaunch the game and make sure the map can be selected on the track screen.\nTest the map in advance: without it you won't be able to run the track.",
+    "installText": "Download the map archive using the button above (Yandex Disk) and unpack it.\nInstall the NeXT mod — the map won't appear in the game without it. The mod file and help are in our [Discord channel].\nCopy the map folder into the NeXT mods folder (the exact path is [pinned in the channel]).\nLaunch the game and make sure the map can be selected on the track screen.\nTest the map in advance: without it you won't be able to run the track.",
     "status": {
       "draft": "Planned",
       "registration": "Registration",
