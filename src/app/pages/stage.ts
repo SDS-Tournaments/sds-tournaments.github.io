@@ -27,6 +27,8 @@ interface Stage {
   season: { title: string } | null;
   track_map_url?: string | null;
   zones?: { name: string; line: number; angle: number; style: number }[];
+  custom_map_name?: string | null;
+  custom_map_url?: string | null;
 }
 interface Run {
   profile_id: string;
@@ -62,6 +64,23 @@ type Tab = 'results' | 'bracket' | 'qual';
           @if (s.battles_at) { <span class="mono">{{ 'stage.battlesShort' | transloco }} {{ s.battles_at | date: 'dd.MM.yyyy · HH:mm' }}</span> }
         </p>
         @if (description(); as d) { <p class="desc muted">{{ d }}</p> }
+
+        <!-- кастомная карта: трасса, которой нет в игре — пилотам скачать и поставить заранее; «*» — сноска на инструкцию внизу -->
+        @if (s.custom_map_url) {
+          <section class="cmap card card-featured">
+            <p class="cmap-tag mono">{{ 'stage.customMapBadge' | transloco }}</p>
+            <h2 class="h2 cmap-title">{{ s.custom_map_name || s.track }}</h2>
+            <p class="muted cmap-hint">
+              {{ 'stage.customMapHint' | transloco }}<sup><a class="how" (click)="toInstall()">{{ 'stage.customMapHow' | transloco }}</a></sup>
+            </p>
+            <div class="cmap-acts">
+              <a class="btn btn-primary" [href]="s.custom_map_url" target="_blank" rel="noopener">{{ 'stage.customMapDownload' | transloco }}</a>
+              @if (nextMod(); as nm) {
+                <a class="btn btn-secondary" [href]="nm" target="_blank" rel="noopener">{{ 'stage.customMapMod' | transloco }}</a>
+              }
+            </div>
+          </section>
+        }
 
         <!-- трасса: карта от дизайнера + сколько баллов каждого критерия разыгрывается в зонах -->
         @if (s.track_map_url || s.zones?.length) {
@@ -164,6 +183,16 @@ type Tab = 'results' | 'bracket' | 'qual';
             </div>
           }
         }
+
+        <!-- инструкция по установке кастомной карты — цель сноски «*» сверху -->
+        @if (s.custom_map_url) {
+          <section class="install" id="map-install">
+            <h2 class="h2"><sup class="fn" aria-hidden="true">*</sup> {{ 'stage.installTitle' | transloco }}</h2>
+            <ol class="steps">
+              @for (step of installSteps(); track $index) { <li>{{ step }}</li> }
+            </ol>
+          </section>
+        }
       </section>
     } @else if (missing()) {
       <section class="section container"><p class="subtle">{{ 'stage.notFound' | transloco }}</p></section>
@@ -198,6 +227,18 @@ type Tab = 'results' | 'bracket' | 'qual';
     .zones .tot { background: rgba(var(--accent-rgb), 0.16); color: var(--primary); font-weight: 700; }
     .zones thead .tot { color: var(--ink); }
     .tabs { display: inline-flex; padding: 3px; margin: 40px 0 20px; border: 1px solid var(--hairline-strong); border-radius: var(--r-pill); background: var(--surface-1); }
+    /* кастомная карта: выделенная карточка, сноска «*» ведёт на инструкцию внизу */
+    .cmap { margin-top: 32px; display: grid; gap: 14px; }
+    .cmap-tag { margin: 0; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--primary); }
+    .cmap-title { margin: 0; }
+    .cmap-hint { margin: 0; max-width: 640px; }
+    .cmap-acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+    .how { color: var(--primary); cursor: pointer; font-size: 12px; margin-left: 4px; &:hover { text-decoration: underline; } }
+    .install { margin-top: 48px; scroll-margin-top: 96px; }
+    .install .fn { color: var(--primary); margin-right: 4px; }
+    .steps { margin: 16px 0 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 10px; max-width: 720px; }
+    .steps li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; align-items: baseline; gap: 12px; color: var(--ink-muted); }
+    .steps li::before { content: counter(step, decimal-leading-zero); font: 500 13px var(--mono); color: var(--primary); }
     .tabs button {
       padding: 8px 18px; border: 0; border-radius: var(--r-pill); background: none; color: var(--ink-muted); font: 500 14px var(--font); cursor: pointer;
       transition: background-color var(--base), color var(--fast);
@@ -218,6 +259,7 @@ export class StagePage implements OnInit {
   protected readonly stage = signal<Stage | null>(null);
   protected readonly missing = signal(false);
   protected readonly twitch = signal<string | null>(null);
+  protected readonly nextMod = signal<string | null>(null);
   protected readonly pilots = signal(new Map<string, TreePilot>());
   private readonly regs = signal<{ profile_id: string; queue_order: number | null }[]>([]);
   private readonly runs = signal<Run[]>([]);
@@ -251,6 +293,17 @@ export class StagePage implements OnInit {
     const keys: Round[] = ['r32', 'r16', 'qf', 'sf', 'third', 'final'];
     return Object.fromEntries(keys.map((k) => [k, this.t.translate('round.' + k)])) as Record<Round, string>;
   });
+  /** шаги инструкции по установке — каждая строка перевода = шаг */
+  protected readonly installSteps = computed<string[]>(() => {
+    this.lang();
+    return (this.t.translate<string>('stage.installText') || '').split('\n').filter(Boolean);
+  });
+
+  /** сноска «* как установить» — мягкий скролл к инструкции внизу страницы */
+  protected toInstall() {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById('map-install')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }
 
   constructor() {
     this.t.langChanges$.subscribe((l) => this.lang.set(l));
@@ -259,11 +312,12 @@ export class StagePage implements OnInit {
   async ngOnInit() {
     const id = Number(this.id());
     const [{ data: s }, settings] = await Promise.all([
-      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, season:seasons(title)').eq('id', id).maybeSingle(),
-      supabase.from('app_settings').select('twitch_channel').single(),
+      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, season:seasons(title)').eq('id', id).maybeSingle(),
+      supabase.from('app_settings').select('twitch_channel, next_mod_url').single(),
     ]);
     if (!s) return this.missing.set(true);
     this.twitch.set(settings.data?.twitch_channel ?? null);
+    this.nextMod.set(settings.data?.next_mod_url ?? null);
     await this.load();
     // показываем этап, когда данные уже на месте — без мелькания «нет оценок»
     this.stage.set(s as unknown as Stage);

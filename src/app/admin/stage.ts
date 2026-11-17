@@ -36,6 +36,9 @@ interface Stage {
   track_map_url: string | null;
   /** зоны трассы по порядку прохождения: сколько баллов каждого критерия в зоне (сумма = вес) */
   zones: Zone[];
+  /** кастомная карта (которой нет в игре): название и ссылка на скачивание — на странице этапа блок с инструкцией */
+  custom_map_name: string | null;
+  custom_map_url: string | null;
 }
 interface Zone {
   name: string;
@@ -185,6 +188,15 @@ const CRITS: { key: Crit; label: string }[] = [
             <button type="button" class="btn btn-secondary" (click)="addZone()">+ Зона</button>
             @if (zonesOff()) { <span class="bad small-note">Сумма по зонам не совпадает с весом — проверьте перед сохранением.</span> }
           </div>
+
+          <div class="cmap">
+            <h3 class="h3">Кастомная карта</h3>
+            <p class="muted small">Если на этапе едут карту, которой нет в игре: название и ссылка на скачивание (Яндекс Диск). На странице этапа появится блок «Кастомная карта» с инструкцией по установке и ссылкой на канал мода NeXT. Пустая ссылка — блока нет.</p>
+            <div class="cols">
+              <label class="field"><span class="lbl">Название карты</span><input class="input" name="cmn" placeholder="SAD City" [(ngModel)]="st.custom_map_name" /></label>
+              <label class="field"><span class="lbl">Ссылка на скачивание</span><input class="input mono" name="cmu" placeholder="https://disk.yandex.ru/d/…" [(ngModel)]="st.custom_map_url" /></label>
+            </div>
+          </div>
         </section>
 
         <div class="row">
@@ -238,6 +250,8 @@ const CRITS: { key: Crit; label: string }[] = [
     .zones td .input { width: 110px; }
     .zones td:first-child .input { width: 120px; }
     .zones tfoot td { padding-top: 8px; border-top: 1px solid var(--hairline); color: var(--primary); }
+    .cmap { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+    .cmap .h3 { font-size: 15px; margin: 0; }
     .zones tfoot td.bad { color: var(--error); }
     .x { border: 0; background: none; color: var(--ink-subtle); cursor: pointer; font-size: 14px; padding: 6px; &:hover { color: var(--error); } }
     .small-note { font-size: 13px; }
@@ -317,7 +331,7 @@ export class AdminStage implements OnInit {
   async ngOnInit() {
     const { data, error } = await supabase
       .from('stages')
-      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones')
+      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url')
       .eq('id', this.id())
       .single();
     if (error) return this.note(error.message, false);
@@ -352,6 +366,8 @@ export class AdminStage implements OnInit {
         bracket_size: st.bracket_size,
         warmup: st.warmup,
         twitch_channel: nul(st.twitch_channel),
+        custom_map_name: nul(st.custom_map_name),
+        custom_map_url: nul(st.custom_map_url),
         zones: st.zones
           .filter((z) => z.name?.trim())
           .map((z) => ({ name: z.name.trim(), line: +z.line || 0, angle: +z.angle || 0, style: +z.style || 0 })),
