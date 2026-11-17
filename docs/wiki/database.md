@@ -27,7 +27,7 @@
 | `predictions` (0022) | stage_id, battle_id (pick leader/chaser), voter (случайный id браузера), уникально на дуэль; profile_id+attempt — старые голоса за заезды квалы (с 0027 не принимаются) | все / все (insert только с battle_id — 0027; триггер закрывает после решения), штаб — delete |
 | `pilot_contacts` (0019) | profile_id, discord (2–64), updated_at | **сам и штаб** / сам или admin. Ник Discord — приватный, поэтому не в profiles |
 | `seasons` | number, title, status, qual_points, battle_points (jsonb, RDS 2024), team_counted=3, champion_pilot_id/team_id | все (кроме draft) / admin |
-| `stages` | season_id, ord, **track_map_url**, **zones** [{name, line, angle, style}] (0021), title_ru/en, description_ru/en, track, **starts_at** (день 1, квала), **battles_at** (день 2, Top 32), status, weights {angle,style,line} (сумма 100), judges, bracket_size (auto/32/16/8), warmup (0023), **group_meta** [{buffer, name}] по номеру группы (0025), **reg_closed** — регистрация закрыта, статус тот же (0028), **off_air** — не в эфире, без LIVE (0031), **checkin_closed**, **checkin_notified_at** — подтверждение участия (0032), sponsor_id, twitch_channel | все (0006) / staff |
+| `stages` | season_id, ord, **track_map_url**, **zones** [{name, line, angle, style}] (0021), title_ru/en, description_ru/en, track, **starts_at** (день 1, квала), **battles_at** (день 2, Top 32), status, weights {angle,style,line} (сумма 100), judges, bracket_size (auto/32/16/8), warmup (0023), **group_meta** [{buffer, name}] по номеру группы (0025), **reg_closed** — регистрация закрыта, статус тот же (0028), **off_air** — не в эфире, без LIVE (0031), **checkin_closed**, **checkin_notified_at** — подтверждение участия (0032), **custom_map_name** / **custom_map_url** — кастомная карта этапа, ссылка на скачивание (0034), sponsor_id, twitch_channel | все (0006) / staff |
 | `stage_checkins` | (stage_id, profile_id), created_at — нажал «Я буду»; **не в Realtime** | свои и staff / пилот сам: записан и окно открыто (за час до старта, этап в «Регистрации», не закрыто), staff — всегда |
 | `registrations` | (stage_id, profile_id), team_id (снимок), group_no, queue_order (double precision с 0032: возврат опоздавшего — одна строка с дробным местом), status | все / пилот сам (insert и повторная запись — пока этап в «Регистрации» и не `reg_closed`; отмена — пока в «Регистрации») или staff |
 | `qual_runs` | stage_id, profile_id, attempt 0–2 (0 — прогрев), angle/style/line (шаг 0.5), spin, **fail** (spin/crash/straight/offtrack, 0014), total (generated: spin → 0) | все / staff |
@@ -41,7 +41,7 @@
 | `sponsors` | name, logo_url, url, tier, active, starts_at, ends_at, on_overlay, sort | активные — все / admin |
 | `protests` (0003) | battle_id, stage_id, profile_id, video_url, reason, status, admin_comment, resolved_*, notified_at (0008) | сам и штаб / пилот (insert), admin |
 | `overlay_state` | id=1, state jsonb (см. [overlay.md](overlay.md)) | все / staff |
-| `app_settings` | id=1, twitch_channel, regulation_ru/en, regulation_version, **discord_invite** (0017) | все / admin |
+| `app_settings` | id=1, twitch_channel, regulation_ru/en, regulation_version, **discord_invite** (0017), **next_mod_url** (0034) | все / admin |
 | `private_settings` | id=1, discord_webhook_url (RU), **discord_webhook_en** (0018), **discord_webhook_test**, **discord_test_mode** (0026) | admin / admin |
 
 ## Функции и триггеры
@@ -101,8 +101,9 @@
 | 0031 | `stages.off_air` — этап идёт, но трансляции нет (на сайте без LIVE) |
 | 0032 | Статус `no_show`, `queue_order` → double precision (правила pilot registers/withdraws пересозданы), `stage_checkins`, `stages.checkin_closed/checkin_notified_at`, `private_settings.cron_secret`, расширения pg_cron и pg_net, `send_checkin_open()` и задача `sds-checkin-open` (раз в 5 мин) |
 | 0033 | `battles.deferred_at` — пара отложена в конец раунда |
+| 0034 | Кастомная карта этапа: `stages.custom_map_name` / `custom_map_url`, `app_settings.next_mod_url` (канал Discord с модом NeXT) |
 | 0024 | Общий пульт судей: `judge_marks` (черновые баллы/голоса, PK stage+target+crit; target `q:<pilot>:<attempt>` / `b:<battle>:<try>`), `judge_live` (общий выбор пилота), только штаб, Realtime |
 | 0021 | Трасса этапа: `stages.track_map_url`, `stages.zones` (jsonb), бакет `tracks` (пишет штаб) |
 
-Статус: 0001–0033 на проде выполнены (0023–0024 — 2026-10-28, 0025–0026 — 2026-10-30/31, 0027–0028 — 2026-11-01, 0029 — 2026-11-02, 0030 — 2026-11-06, 0031 — 2026-11-08, 0032–0033 — 2026-11-09, проверено запросом). 0001–0019 на **проде** выполнены (0019 — таблица точно есть; триггер — если владелец запускал SQL целиком).
+Статус: 0001–0033 на проде выполнены (0023–0024 — 2026-10-28, 0025–0026 — 2026-10-30/31, 0027–0028 — 2026-11-01, 0029 — 2026-11-02, 0030 — 2026-11-06, 0031 — 2026-11-08, 0032–0033 — 2026-11-09, проверено запросом). 0001–0019 на **проде** выполнены (0019 — таблица точно есть; триггер — если владелец запускал SQL целиком). **0034 ждёт выполнения владельцем** (тестовая → боевая).
 На **staging** 0017–0019 — не подтверждено, проверить перед прогоном.
