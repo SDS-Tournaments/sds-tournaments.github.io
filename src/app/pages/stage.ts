@@ -30,6 +30,8 @@ interface Stage {
   zones?: { name: string; line: number; angle: number; style: number }[];
   custom_map_name?: string | null;
   custom_map_url?: string | null;
+  custom_map_yandex_url?: string | null;
+  custom_map_google_url?: string | null;
   track_video_url?: string | null;
 }
 interface Run {
@@ -68,7 +70,7 @@ type Tab = 'results' | 'bracket' | 'qual';
         @if (description(); as d) { <p class="desc muted">{{ d }}</p> }
 
         <!-- кастомная карта: трасса, которой нет в игре — пилотам скачать и поставить заранее; «*» — сноска на инструкцию внизу -->
-        @if (s.custom_map_url) {
+        @if (s.custom_map_yandex_url || s.custom_map_google_url || s.custom_map_url) {
           <section class="cmap card card-featured">
             <p class="cmap-tag mono">{{ 'stage.customMapBadge' | transloco }}</p>
             <h2 class="h2 cmap-title">{{ s.custom_map_name || s.track }}</h2>
@@ -76,7 +78,15 @@ type Tab = 'results' | 'bracket' | 'qual';
               {{ 'stage.customMapHint' | transloco }}<sup><a class="how" (click)="toInstall()">{{ 'stage.customMapHow' | transloco }}</a></sup>
             </p>
             <div class="cmap-acts">
-              <a class="btn btn-primary" [href]="s.custom_map_url" target="_blank" rel="noopener">{{ 'stage.customMapDownload' | transloco }}</a>
+              @if (s.custom_map_yandex_url) {
+                <a class="btn btn-primary" [href]="s.custom_map_yandex_url" target="_blank" rel="noopener">{{ 'stage.customMapDownloadYandex' | transloco }}</a>
+              }
+              @if (s.custom_map_google_url) {
+                <a class="btn btn-primary" [href]="s.custom_map_google_url" target="_blank" rel="noopener">{{ 'stage.customMapDownloadGoogle' | transloco }}</a>
+              }
+              @if (!s.custom_map_yandex_url && !s.custom_map_google_url && s.custom_map_url) {
+                <a class="btn btn-primary" [href]="s.custom_map_url" target="_blank" rel="noopener">{{ 'stage.customMapDownload' | transloco }}</a>
+              }
               @if (nextMod(); as nm) {
                 <a class="btn btn-secondary" [href]="nm" target="_blank" rel="noopener">{{ 'stage.customMapMod' | transloco }}</a>
               }
@@ -334,7 +344,7 @@ export class StagePage implements OnInit {
   async ngOnInit() {
     const id = Number(this.id());
     const [{ data: s }, settings] = await Promise.all([
-      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, track_video_url, season:seasons(title)').eq('id', id).maybeSingle(),
+      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url, season:seasons(title)').eq('id', id).maybeSingle(),
       supabase.from('app_settings').select('twitch_channel, next_mod_url').single(),
     ]);
     if (!s) return this.missing.set(true);

@@ -38,7 +38,10 @@ interface Stage {
   zones: Zone[];
   /** кастомная карта (которой нет в игре): название и ссылка на скачивание — на странице этапа блок с инструкцией */
   custom_map_name: string | null;
+  /** Новые ссылки скачивания; custom_map_url остаётся legacy fallback. */
   custom_map_url: string | null;
+  custom_map_yandex_url: string | null;
+  custom_map_google_url: string | null;
   /** видео примерного проезда (Storage: tracks/<id>/drive.mp4) */
   track_video_url: string | null;
 }
@@ -193,10 +196,14 @@ const CRITS: { key: Crit; label: string }[] = [
 
           <div class="cmap">
             <h3 class="h3">Кастомная карта</h3>
-            <p class="muted small">Если на этапе едут карту, которой нет в игре: название и ссылка на скачивание (Яндекс Диск). На странице этапа появится блок «Кастомная карта» с инструкцией по установке и ссылкой на канал мода NeXT. Пустая ссылка — блока нет.</p>
+            <p class="muted small">Если на этапе едут карту, которой нет в игре: укажите название и хотя бы одну ссылку на скачивание. На странице этапа появится блок «Кастомная карта» с инструкцией по установке и ссылкой на канал мода NeXT. Старую ссылку можно оставить в поле «Старая ссылка» — она сохранится для совместимости.</p>
             <div class="cols">
               <label class="field"><span class="lbl">Название карты</span><input class="input" name="cmn" placeholder="SAD City" [(ngModel)]="st.custom_map_name" /></label>
-              <label class="field"><span class="lbl">Ссылка на скачивание</span><input class="input mono" name="cmu" placeholder="https://disk.yandex.ru/d/…" [(ngModel)]="st.custom_map_url" /></label>
+              <label class="field"><span class="lbl">Яндекс.Диск</span><input class="input mono" name="cmy" placeholder="https://disk.yandex.ru/d/…" [(ngModel)]="st.custom_map_yandex_url" /></label>
+              <label class="field"><span class="lbl">Google Drive</span><input class="input mono" name="cmg" placeholder="https://drive.google.com/…" [(ngModel)]="st.custom_map_google_url" /></label>
+              @if (st.custom_map_url) {
+                <label class="field"><span class="lbl">Старая ссылка (legacy)</span><input class="input mono" name="cmu" [(ngModel)]="st.custom_map_url" /></label>
+              }
             </div>
           </div>
 
@@ -350,7 +357,7 @@ export class AdminStage implements OnInit {
   async ngOnInit() {
     const { data, error } = await supabase
       .from('stages')
-      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, track_video_url')
+      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url')
       .eq('id', this.id())
       .single();
     if (error) return this.note(error.message, false);
@@ -387,6 +394,8 @@ export class AdminStage implements OnInit {
         twitch_channel: nul(st.twitch_channel),
         custom_map_name: nul(st.custom_map_name),
         custom_map_url: nul(st.custom_map_url),
+        custom_map_yandex_url: nul(st.custom_map_yandex_url),
+        custom_map_google_url: nul(st.custom_map_google_url),
         zones: st.zones
           .filter((z) => z.name?.trim())
           .map((z) => ({ name: z.name.trim(), line: +z.line || 0, angle: +z.angle || 0, style: +z.style || 0 })),

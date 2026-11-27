@@ -274,6 +274,8 @@
     "customMapBadge": "Кастомная карта",
     "customMapHint": "На этом этапе едут трассу, которой нет в игре. Чтобы выйти на старт, карту нужно скачать и установить заранее — понадобится мод NeXT.",
     "customMapDownload": "Скачать карту",
+    "customMapDownloadYandex": "Скачать с Яндекс.Диска",
+    "customMapDownloadGoogle": "Скачать с Google Drive",
     "customMapMod": "Мод NeXT в Discord",
     "customMapHow": "как установить",
     "installTitle": "Как установить карту",

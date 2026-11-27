@@ -274,6 +274,8 @@
     "customMapBadge": "Custom map",
     "customMapHint": "This round runs on a map that isn't in the game. To take the start you need to download and install it in advance — the NeXT mod is required.",
     "customMapDownload": "Download the map",
+    "customMapDownloadYandex": "Download from Yandex Disk",
+    "customMapDownloadGoogle": "Download from Google Drive",
     "customMapMod": "NeXT mod on Discord",
     "customMapHow": "how to install",
     "installTitle": "How to install the map",
