@@ -30,6 +30,7 @@ interface Stage {
   zones?: { name: string; line: number; angle: number; style: number }[];
   custom_map_name?: string | null;
   custom_map_url?: string | null;
+  track_video_url?: string | null;
 }
 interface Run {
   profile_id: string;
@@ -80,6 +81,13 @@ type Tab = 'results' | 'bracket' | 'qual';
                 <a class="btn btn-secondary" [href]="nm" target="_blank" rel="noopener">{{ 'stage.customMapMod' | transloco }}</a>
               }
             </div>
+          </section>
+        }
+
+        @if (s.track_video_url) {
+          <section class="track-video">
+            <h2 class="h2">{{ 'stage.driveVideo' | transloco }}</h2>
+            <video class="drive-video" [src]="s.track_video_url" controls muted playsinline preload="metadata"></video>
           </section>
         }
 
@@ -214,6 +222,8 @@ type Tab = 'results' | 'bracket' | 'qual';
     .groups { margin-top: 40px; }
     /* трасса и зоны: таблица в духе макета — строки критериев, колонки зон, итог подсвечен */
     .track { margin-top: 40px; display: grid; gap: 16px; }
+    .track-video { margin-top: 36px; display: grid; gap: 14px; }
+    .drive-video { display: block; width: 100%; aspect-ratio: 21 / 9; object-fit: contain; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: #000; }
     .h2 { font-size: 22px; margin: 0; }
     .map { display: block; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--hairline); background: var(--surface-1); }
     .map, .map:hover { background-size: 0 0; }
@@ -324,7 +334,7 @@ export class StagePage implements OnInit {
   async ngOnInit() {
     const id = Number(this.id());
     const [{ data: s }, settings] = await Promise.all([
-      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, season:seasons(title)').eq('id', id).maybeSingle(),
+      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, track_video_url, season:seasons(title)').eq('id', id).maybeSingle(),
       supabase.from('app_settings').select('twitch_channel, next_mod_url').single(),
     ]);
     if (!s) return this.missing.set(true);

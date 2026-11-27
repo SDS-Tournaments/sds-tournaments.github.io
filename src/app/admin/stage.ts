@@ -39,6 +39,8 @@ interface Stage {
   /** кастомная карта (которой нет в игре): название и ссылка на скачивание — на странице этапа блок с инструкцией */
   custom_map_name: string | null;
   custom_map_url: string | null;
+  /** видео примерного проезда (Storage: tracks/<id>/drive.mp4) */
+  track_video_url: string | null;
 }
 interface Zone {
   name: string;
@@ -197,6 +199,20 @@ const CRITS: { key: Crit; label: string }[] = [
               <label class="field"><span class="lbl">Ссылка на скачивание</span><input class="input mono" name="cmu" placeholder="https://disk.yandex.ru/d/…" [(ngModel)]="st.custom_map_url" /></label>
             </div>
           </div>
+
+          <div class="track-video">
+            <h3 class="h3">Видео проезда</h3>
+            <p class="muted small">Загрузите MP4 с примерным проездом по траектории (до 50 МБ). На странице этапа видео будет без звука.</p>
+            @if (st.track_video_url) {
+              <video class="video-preview" [src]="st.track_video_url" controls muted playsinline preload="metadata"></video>
+            }
+            <div class="row">
+              <label class="btn btn-secondary file">
+                {{ videoUploading() ? 'Загружаю…' : st.track_video_url ? 'Заменить видео' : 'Загрузить видео MP4' }}
+                <input type="file" accept="video/mp4,.mp4" (change)="uploadVideo($event)" [disabled]="videoUploading()" />
+              </label>
+            </div>
+          </div>
         </section>
 
         <div class="row">
@@ -251,7 +267,9 @@ const CRITS: { key: Crit; label: string }[] = [
     .zones td:first-child .input { width: 120px; }
     .zones tfoot td { padding-top: 8px; border-top: 1px solid var(--hairline); color: var(--primary); }
     .cmap { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hairline); }
-    .cmap .h3 { font-size: 15px; margin: 0; }
+    .cmap .h3, .track-video .h3 { font-size: 15px; margin: 0; }
+    .track-video { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+    .video-preview { display: block; width: 100%; max-width: 720px; aspect-ratio: 21 / 9; object-fit: contain; border-radius: var(--r-md); background: #000; }
     .zones tfoot td.bad { color: var(--error); }
     .x { border: 0; background: none; color: var(--ink-subtle); cursor: pointer; font-size: 14px; padding: 6px; &:hover { color: var(--error); } }
     .small-note { font-size: 13px; }
@@ -325,13 +343,14 @@ export class AdminStage implements OnInit {
     return !!st?.zones.length && CRITS.some((c) => this.zoneSum()[c.key] !== Number(st.weights[c.key]));
   });
   protected readonly uploading = signal(false);
+  protected readonly videoUploading = signal(false);
   protected readonly flowIndex = computed(() => STAGE_FLOW.indexOf(this.st()?.status ?? 'draft'));
   private readonly router = inject(Router);
 
   async ngOnInit() {
     const { data, error } = await supabase
       .from('stages')
-      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url')
+      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, track_video_url')
       .eq('id', this.id())
       .single();
     if (error) return this.note(error.message, false);
@@ -421,6 +440,31 @@ export class AdminStage implements OnInit {
     if (error) return this.note(error.message, false);
     this.st.set({ ...st, track_map_url: url });
     this.note(url ? 'Картинка трассы загружена' : 'Картинка убрана', true);
+  }
+
+  async uploadVideo(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const st = this.st();
+    if (!file || !st) return;
+    if (!file.name.toLowerCase().endsWith('.mp4') || (file.type && file.type !== 'video/mp4')) return this.note('Выберите видео в формате MP4.', false);
+    if (file.size > 50 * 1024 * 1024) return this.note('Размер видео не должен превышать 50 МБ.', false);
+    this.videoUploading.set(true);
+    try {
+      const path = `${st.id}/drive.mp4`;
+      const up = await supabase.storage.from('tracks').upload(path, file, { upsert: true, contentType: 'video/mp4' });
+      if (up.error) throw up.error;
+      const url = `${supabase.storage.from('tracks').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
+      const { error } = await supabase.from('stages').update({ track_video_url: url }).eq('id', st.id);
+      if (error) throw error;
+      this.st.set({ ...st, track_video_url: url });
+      this.note('Видео загружено', true);
+    } catch (err) {
+      this.note((err as Error).message, false);
+    } finally {
+      this.videoUploading.set(false);
+    }
   }
 
   async setStatus(status: Stage['status']) {
