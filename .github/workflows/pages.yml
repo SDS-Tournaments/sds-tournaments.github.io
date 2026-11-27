@@ -38,6 +38,9 @@ jobs:
       - run: mkdir -p dist/sds/browser/auth && for p in callback steam; do cp dist/sds/browser/index.html dist/sds/browser/auth/$p.html; done
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_id }}
           path: dist/sds/browser
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}
