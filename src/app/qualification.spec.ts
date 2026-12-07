@@ -1,8 +1,23 @@
-import { betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationGroupMeta } from './qualification';
+import { betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationChoices, qualificationGroupMeta } from './qualification';
 
 describe('квалификация в два дня', () => {
   it('считает места по всем записавшимся с округлением вниз и буфером', () => {
     expect([100, 101, 102].map(qualificationCapacity)).toEqual([55, 55, 56]);
+  });
+
+  it('показывает выбранный день и закрывает выбор при заполнении или закрытии подтверждения', () => {
+    const stage = {
+      status: 'registration', checkin_closed: false, checkin_closed_day2: false,
+      registrations: [
+        { profile_id: 'mine', status: 'registered', qual_day: 2 },
+        ...Array.from({ length: 10 }, (_, n) => ({ profile_id: String(n), status: 'registered', qual_day: 1 })),
+      ],
+    };
+    const choices = qualificationChoices(stage, 'mine');
+    expect(choices.selected).toBe(2);
+    expect(choices.days[0]).toMatchObject({ free: 0, canChoose: false });
+    expect(qualificationChoices({ ...stage, checkin_closed_day2: true }, 'mine').days[0].closed).toBe(true);
+    expect(qualificationChoices(stage, 'guest').days[1].canChoose).toBe(false);
   });
 
   it('ставит парные на следующую субботу после двух дней квалификации', () => {

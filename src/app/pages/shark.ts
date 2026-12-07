@@ -64,6 +64,7 @@ import { Home } from './home';
         <div class="sonar-wrap rise" style="--i: 4">
           <i class="sonar" aria-hidden="true"></i>
           <app-next-stage
+            [stageId]="next()?.id ?? null"
             [stage]="next() ? stageTitle(next()!) : null"
             [startsAt]="next()?.starts_at ? toDate(next()!.starts_at!) : null"
             [battlesAt]="next()?.battles_at ? toDate(next()!.battles_at!) : null"

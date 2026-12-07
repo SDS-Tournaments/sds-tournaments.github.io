@@ -3,10 +3,10 @@ import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@a
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
 import { Loader } from './loader';
-import { QualificationDay, qualificationCapacity } from '../qualification';
+import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection } from '../qualification';
 import { litePoll, SLOW_POLL_MS } from '../lite';
 
-interface OpenStage {
+interface OpenStage extends QualificationSelection {
   id: number;
   title_ru: string;
   title_en: string | null;
@@ -14,11 +14,7 @@ interface OpenStage {
   starts_at: string | null;
   battles_at: string | null;
   qual_day2_at: string | null;
-  status: string;
-  checkin_closed: boolean;
-  checkin_closed_day2: boolean;
   reg_closed: boolean;
-  registrations: { profile_id: string; status: string; qual_day: number | null }[];
 }
 
 // Регистрация пилота на этапы с открытой регистрацией
@@ -234,15 +230,11 @@ export class StageSignup implements OnInit {
   }
 
   protected free(s: OpenStage, day: QualificationDay) {
-    const taken = s.registrations.filter((r) => r.status === 'registered' && r.qual_day === day).length;
-    const entered = s.registrations.filter((r) => r.status !== 'withdrawn').length;
-    return Math.max(0, qualificationCapacity(entered) - taken);
+    return qualificationChoices(s, this.profileId()).days[day - 1].free;
   }
 
   protected canChoose(s: OpenStage, day: QualificationDay) {
-    const selected = this.selectedDay(s);
-    const frozen = (d: number | null) => d === 1 ? s.checkin_closed : d === 2 && s.checkin_closed_day2;
-    return s.status === 'registration' && selected !== day && !frozen(selected) && !frozen(day) && this.free(s, day) > 0;
+    return qualificationChoices(s, this.profileId()).days[day - 1].canChoose;
   }
 
   protected async choose(s: OpenStage, day: QualificationDay) {
@@ -253,8 +245,7 @@ export class StageSignup implements OnInit {
     await this.load();
     this.busy.set(false);
     if (error) {
-      const key = error.details === 'qualification_day_full' ? 'signup.qualFull' : error.details === 'qualification_day_closed' ? 'signup.qualClosed' : 'signup.qualError';
-      this.error.set(this.transloco.translate(key));
+      this.error.set(this.transloco.translate(qualificationChoiceError(error.details)));
     }
   }
 

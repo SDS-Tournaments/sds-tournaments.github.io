@@ -2,6 +2,39 @@ import { GroupMeta } from './groups';
 
 export type QualificationDay = 1 | 2;
 
+export interface QualificationRegistration {
+  profile_id: string;
+  status: string;
+  qual_day: number | null;
+}
+
+export interface QualificationSelection {
+  status: string;
+  checkin_closed: boolean;
+  checkin_closed_day2: boolean;
+  registrations: QualificationRegistration[];
+}
+
+export function qualificationChoices(stage: QualificationSelection, profileId: string) {
+  const mine = stage.registrations.find((r) => r.profile_id === profileId && r.status === 'registered');
+  const selected = mine?.qual_day ?? null;
+  const capacity = qualificationCapacity(stage.registrations.filter((r) => r.status !== 'withdrawn').length);
+  const frozen = (day: number | null) => day === 1 ? stage.checkin_closed : day === 2 && stage.checkin_closed_day2;
+  const days = ([1, 2] as const).map((day) => {
+    const taken = stage.registrations.filter((r) => r.status === 'registered' && r.qual_day === day).length;
+    const free = Math.max(0, capacity - taken);
+    const closed = stage.status !== 'registration' || frozen(selected) || frozen(day);
+    return { day, free, closed, selected: selected === day, canChoose: !!mine && selected !== day && !closed && free > 0 };
+  });
+  return { registered: !!mine, selected, days };
+}
+
+export function qualificationChoiceError(details: string | null) {
+  if (details === 'qualification_day_full') return 'signup.qualFull';
+  if (details === 'qualification_day_closed') return 'signup.qualClosed';
+  return 'signup.qualError';
+}
+
 export interface QualificationSchedule {
   starts_at: string | null;
   qual_day2_at?: string | null;

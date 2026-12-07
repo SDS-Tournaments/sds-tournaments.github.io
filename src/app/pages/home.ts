@@ -39,6 +39,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
           }
         </div>
         <app-next-stage
+          [stageId]="next()?.id ?? null"
           class="rise"
           style="--i: 4"
           [stage]="next() ? stageTitle(next()!) : null"

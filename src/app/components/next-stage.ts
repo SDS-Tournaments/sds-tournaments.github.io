@@ -5,6 +5,9 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { hype, HYPE_STEPS, hypeX } from './hype';
 import { Bolt, makeBolt, pickSide } from './lightning';
+import { Auth, supabase } from '../auth';
+import { litePoll, SLOW_POLL_MS } from '../lite';
+import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection } from '../qualification';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** id маски молний: карточек на странице может быть несколько (UI kit) */
@@ -19,6 +22,7 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
   selector: 'app-next-stage',
   imports: [DatePipe, RouterLink, TranslocoPipe],
   host: {
+    '[class.split-qualification]': '!!qualDayTwoAt()',
     '[class.hype]': 'hypeOn() && hy().level > 0',
     '[class.r2]': 'hypeOn() && hy().level >= 3',
     '[class.g5]': 'hypeOn() && hy().level >= 5',
@@ -88,22 +92,61 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
         <p class="eyebrow">{{ 'home.next.eyebrow' | transloco }}</p>
       }
       <h2 class="title">{{ s }}</h2>
-      <!-- этап в два дня: квалификация и парные -->
-      @if (startsAt()) {
-        <div class="days" [class.one]="!battlesAt()" [class.three]="!!qualDayTwoAt()">
-          <div class="day" [class.past]="between() || dayOneDone()">
-            <span class="dl">{{ (qualDayTwoAt() ? 'stage.qualDayOne' : 'home.next.day1') | transloco }}@if (between() || dayOneDone()) { ✓ }</span>
-            <span class="dv mono"><b>{{ startsAt() | date: 'dd.MM' }}</b> {{ startsAt() | date: 'HH:mm' }}</span>
+      @if (qualDayTwoAt() && startsAt()) {
+        <div class="split-schedule">
+          <div class="qual-heading" id="qual-label-{{ maskId }}">
+            {{ (choices()?.registered && !between() ? 'signup.qualChoose' : 'home.next.qualifying') | transloco }}
           </div>
-          @if (qualDayTwoAt(); as d) {
-            <div class="day" [class.past]="between()">
-              <span class="dl">{{ 'stage.qualDayTwo' | transloco }}@if (between()) { ✓ }</span>
-              <span class="dv mono"><b>{{ d | date: 'dd.MM' }}</b> {{ d | date: 'HH:mm' }}</span>
-            </div>
+          <div class="qual-grid" role="group" [attr.aria-labelledby]="'qual-label-' + maskId" [attr.aria-busy]="savingDay() !== null">
+            @for (tile of qualificationTiles(); track tile.day) {
+              @let choice = tile.choice;
+              <button type="button" class="qual-tile" [class.selected]="choice?.selected" [class.complete]="between() || (dayOneDone() && tile.day === 1)"
+                [disabled]="!choice?.canChoose && !choice?.selected" [attr.aria-disabled]="choice?.selected || savingDay() !== null ? 'true' : null"
+                [attr.aria-pressed]="choices()?.registered ? !!choice?.selected : null" (click)="selectQualificationDay(tile.day)">
+                <span class="qual-tile-label">
+                  {{ 'signup.qualOption' | transloco: { day: tile.day } }}
+                  @if (choice?.selected) { <span class="qual-check" aria-hidden="true">✓</span> }
+                </span>
+                <span class="qual-timing">
+                  <b class="qual-date mono">{{ tile.at | date: 'dd.MM' }}</b>
+                  <time class="qual-time mono" [attr.datetime]="tile.iso">{{ tile.at | date: 'HH:mm' }}</time>
+                </span>
+                @if (choice && choices()?.registered) {
+                  <span class="qual-availability">
+                    @if (savingDay() === tile.day) { {{ 'signup.qualSaving' | transloco }} }
+                    @else if (choice.selected) { {{ 'signup.qualSelected' | transloco }} }
+                    @else if (choice.closed) { {{ 'signup.qualUnavailable' | transloco }} }
+                    @else if (choice.free === 0) { {{ 'signup.qualNoPlaces' | transloco }} }
+                    @else { {{ 'signup.qualFree' | transloco: { n: choice.free } }} }
+                  </span>
+                }
+              </button>
+            }
+          </div>
+          <span class="qual-announcement" role="status">
+            @if (choiceMessage(); as message) {
+              @if (!message.error) { {{ message.key | transloco: { day: message.day } }} }
+            }
+          </span>
+          @if (choiceMessage(); as message) {
+            @if (message.error) { <p class="qual-message failed" role="alert">{{ message.key | transloco }}</p> }
           }
           @if (battlesAt(); as b) {
+            <div class="day battle-date">
+              <span class="dl">{{ 'stage.battlesShort' | transloco }}</span>
+              <span class="dv mono"><b>{{ b | date: 'dd.MM' }}</b> {{ b | date: 'HH:mm' }}</span>
+            </div>
+          }
+        </div>
+      } @else if (startsAt()) {
+        <div class="days" [class.one]="!battlesAt()">
+          <div class="day" [class.past]="between() || dayOneDone()">
+            <span class="dl">{{ 'home.next.day1' | transloco }}@if (between() || dayOneDone()) { ✓ }</span>
+            <span class="dv mono"><b>{{ startsAt() | date: 'dd.MM' }}</b> {{ startsAt() | date: 'HH:mm' }}</span>
+          </div>
+          @if (battlesAt(); as b) {
             <div class="day">
-              <span class="dl">{{ (qualDayTwoAt() ? 'stage.battlesShort' : 'home.next.day2') | transloco }}</span>
+              <span class="dl">{{ 'home.next.day2' | transloco }}</span>
               <span class="dv mono"><b>{{ b | date: 'dd.MM' }}</b> {{ b | date: 'HH:mm' }}</span>
             </div>
           }
@@ -130,12 +173,17 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
       @if (live()) {
         <a href="#live" class="btn btn-primary">{{ 'home.next.watch' | transloco }}</a>
       } @else if (status() === 'registration') {
-        @if (regClosed()) {
-          @if (qualDayTwoAt()) {
-            <a routerLink="/me" class="btn btn-primary">{{ 'signup.qualChoose' | transloco }}</a>
-          } @else {
-            <button class="btn btn-secondary" disabled>🔒 {{ 'home.next.regClosed' | transloco }}</button>
+        @if (qualDayTwoAt() && stageId()) {
+          @if (auth.ready() && !auth.session()) {
+            <button type="button" class="btn btn-primary" (click)="auth.login()">{{ 'auth.login' | transloco }}</button>
+          } @else if (choiceMessage()?.key === 'signup.qualLoadError' && !choices()) {
+            <button type="button" class="btn btn-secondary" (click)="retryQualificationChoices()">{{ 'signup.qualRetry' | transloco }}</button>
+          } @else if (choices() && !choices()?.registered) {
+            @if (regClosed()) { <p class="qual-message">{{ 'home.next.regClosed' | transloco }}</p> }
+            @else { <a routerLink="/me" class="btn btn-primary">{{ 'home.next.cta' | transloco }}</a> }
           }
+        } @else if (regClosed()) {
+          <button class="btn btn-secondary" disabled>🔒 {{ 'home.next.regClosed' | transloco }}</button>
         } @else {
           <a routerLink="/me" class="btn btn-primary">{{ 'home.next.cta' | transloco }}</a>
         }
@@ -216,13 +264,51 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     /* расписание этапа: две плитки «День 1 / День 2» */
     .days { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: -6px; }
     .days.one { grid-template-columns: 1fr; }
-    .days.three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); }
     .day { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--surface-1); }
     .dl { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--primary); }
     .dv { font-size: 13px; color: var(--ink-muted); }
     .dv b { font-size: 18px; font-weight: 500; color: var(--ink); margin-right: 4px; }
     .day.past { opacity: 0.5; }
     .wait { margin: -6px 0 0; }
+    .split-schedule { display: grid; gap: 8px; }
+    .qual-heading { color: var(--ink-muted); font-size: 13px; font-weight: 600; }
+    .qual-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .qual-tile {
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      min-width: 0;
+      min-height: 104px;
+      aspect-ratio: 1.25;
+      padding: 11px 12px;
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--r-md);
+      background: linear-gradient(145deg, color-mix(in srgb, var(--primary) 8%, var(--surface-1)), var(--surface-1) 76%);
+      text-align: left;
+      color: var(--ink);
+      font: inherit;
+      transition: border-color var(--fast), background var(--fast);
+    }
+    .qual-tile:not(:disabled):not([aria-disabled='true']) { cursor: pointer; border-color: color-mix(in srgb, var(--primary) 52%, var(--hairline-strong)); }
+    .qual-tile:not(:disabled):not([aria-disabled='true']):hover, .qual-tile.selected {
+      border-color: var(--primary);
+      background: linear-gradient(145deg, color-mix(in srgb, var(--primary) 18%, var(--surface-1)), var(--surface-1) 86%);
+    }
+    .qual-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    .qual-tile.complete { opacity: 0.64; }
+    .qual-tile-label { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 600; font-size: 12px; }
+    .qual-check { color: var(--primary); line-height: 1; }
+    .qual-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
+    .qual-date { font-size: clamp(18px, 5vw, 23px); line-height: 1.15; font-weight: 600; }
+    .qual-time { padding: 2px 4px; border-radius: 4px; background: var(--surface-3); color: var(--ink); font-size: 12px; line-height: 1.2; }
+    .qual-availability, .qual-message { margin: 0; color: var(--ink-muted); font-size: 12px; }
+    .qual-tile.selected .qual-availability { color: var(--primary); }
+    .qual-message.failed { color: var(--error); }
+    .qual-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .battle-date { grid-template-columns: max-content 1fr; gap: 8px; align-items: center; }
+    .battle-date .dv { justify-self: end; }
+    .battle-date .dv b { font-size: 15px; }
+    :host(.split-qualification) .shout { top: -8px; }
 
     /* Хайп: рамка, свечение и число — цветом уровня; пульс чаще с ростом уровня */
     :host(.hype) { border-color: var(--hc); box-shadow: 0 0 var(--hr) var(--hg); isolation: isolate; }
@@ -480,6 +566,7 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
   `,
 })
 export class NextStage {
+  stageId = input<number | null>(null);
   stage = input<string | null>(null);
   startsAt = input<Date | null>(null);
   battlesAt = input<Date | null>(null);
@@ -492,6 +579,25 @@ export class NextStage {
   status = input<string>('registration');
   /** регистрация закрыта, этап ещё не начался */
   regClosed = input(false);
+  protected readonly auth = inject(Auth);
+  protected readonly savingDay = signal<QualificationDay | null>(null);
+  protected readonly choiceMessage = signal<{ key: string; error: boolean; day?: QualificationDay } | null>(null);
+  private readonly profileId = computed(() => this.auth.profile()?.id ?? null);
+  private readonly canLoadChoices = computed(() => !!this.qualDayTwoAt() && this.status() === 'registration' && !!this.stageId() && !!this.profileId());
+  private readonly selection = signal<{ stageId: number; profileId: string; data: QualificationSelection } | null>(null);
+  private readonly currentSelection = computed(() => {
+    const value = this.selection();
+    return this.canLoadChoices() && value && value.stageId === this.stageId() && value.profileId === this.profileId() ? value : null;
+  });
+  protected readonly choices = computed(() => {
+    const current = this.currentSelection();
+    return current ? qualificationChoices(current.data, current.profileId) : null;
+  });
+  protected readonly qualificationTiles = computed(() => ([1, 2] as const).map((day) => {
+    const at = day === 1 ? this.startsAt() : this.qualDayTwoAt();
+    return { day, at, iso: at?.toISOString(), choice: this.choices()?.days[day - 1] };
+  }));
+  private choiceRequest = 0;
   /** этап идёт, но трансляции сейчас нет (Админка → этап → «Снять с эфира») */
   offAir = input(false);
   protected readonly live = computed(() => (this.status() === 'qualifying' || this.status() === 'battles') && !this.offAir());
@@ -569,7 +675,24 @@ export class NextStage {
 
   constructor() {
     const id = setInterval(() => this.now.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(id));
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => clearInterval(id));
+    effect(() => {
+      const stageId = this.stageId();
+      const profileId = this.profileId();
+      const canLoad = this.canLoadChoices();
+      untracked(() => {
+        this.selection.set(null);
+        this.choiceMessage.set(null);
+        if (canLoad && stageId && profileId) void this.loadQualificationChoices(stageId, profileId, true);
+      });
+    });
+    destroy.onDestroy(litePoll(() => {
+      const stageId = this.stageId();
+      const profileId = this.profileId();
+      return this.canLoadChoices() && stageId && profileId && this.savingDay() === null
+        ? this.loadQualificationChoices(stageId, profileId) : undefined;
+    }, SLOW_POLL_MS));
 
     // уровень X: молнии бьют в такт прыжкам карточки — по её CSS-анимациям (heart 1.1 с, x-jolt 3.2 с):
     // главный удар сердца — средняя молния, второй (послабее) — слабая, рывок — две сильные.
@@ -664,5 +787,44 @@ export class NextStage {
       let raf = requestAnimationFrame(tick);
       onCleanup(() => cancelAnimationFrame(raf));
     });
+  }
+
+  protected async selectQualificationDay(day: QualificationDay) {
+    const current = this.currentSelection();
+    if (!current || this.savingDay() !== null || !this.choices()?.days[day - 1].canChoose) return;
+    this.savingDay.set(day);
+    this.choiceMessage.set(null);
+    const { error } = await supabase.rpc('choose_qualification_day', { p_stage: current.stageId, p_day: day });
+    const latest = this.currentSelection();
+    if (latest?.stageId === current.stageId && latest.profileId === current.profileId) {
+      if (!error) {
+        const registrations = latest.data.registrations.map((r) =>
+          r.profile_id === current.profileId && r.status === 'registered' ? { ...r, qual_day: day } : r);
+        this.selection.set({ ...latest, data: { ...latest.data, registrations } });
+      }
+      this.choiceMessage.set({ key: error ? qualificationChoiceError(error.details) : 'signup.qualYourDay', error: !!error, day });
+      await this.loadQualificationChoices(current.stageId, current.profileId);
+    }
+    this.savingDay.set(null);
+  }
+
+  protected retryQualificationChoices() {
+    const stageId = this.stageId();
+    const profileId = this.profileId();
+    if (stageId && profileId) void this.loadQualificationChoices(stageId, profileId, true);
+  }
+
+  private async loadQualificationChoices(stageId: number, profileId: string, reportFailure = false) {
+    const request = ++this.choiceRequest;
+    const { data } = await supabase.from('stages')
+      .select('status, checkin_closed, checkin_closed_day2, registrations(profile_id, status, qual_day)')
+      .eq('id', stageId).maybeSingle();
+    if (request !== this.choiceRequest || !this.canLoadChoices() || this.stageId() !== stageId || this.profileId() !== profileId) return;
+    if (data) {
+      this.selection.set({ stageId, profileId, data });
+      if (this.choiceMessage()?.key === 'signup.qualLoadError') this.choiceMessage.set(null);
+    } else if (reportFailure) {
+      this.choiceMessage.set({ key: 'signup.qualLoadError', error: true });
+    }
   }
 }
