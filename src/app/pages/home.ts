@@ -241,7 +241,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .lead { max-width: 520px; font-size: 18px; margin: 0 0 32px; }
     .cta { display: flex; flex-wrap: wrap; gap: 12px; }
 
-    /* Генеральный спонсор */
+    /* Подпись и логотип партнёра в hero-блоке */
     .sponsor {
       display: inline-grid;
       gap: 4px;

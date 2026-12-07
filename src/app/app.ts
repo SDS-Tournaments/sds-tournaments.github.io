@@ -58,7 +58,7 @@ export class App {
     onCleanup(() => clearInterval(id));
   });
 
-  /** генеральный спонсор для подвала — из Админки → Спонсоры */
+  /** Партнёр для подписи «При поддержке» в подвале — из Админки → Спонсоры */
   protected readonly general = signal<{ name: string; url: string | null } | null>(null);
   /** приглашение в Discord для подвала — из Админки → Настройки */
   protected readonly discord = signal<string | null>(null);
