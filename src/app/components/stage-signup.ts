@@ -25,48 +25,42 @@ interface OpenStage extends QualificationSelection {
     <h2 class="h">{{ 'signup.title' | transloco }}</h2>
     @for (s of stages(); track s.id) {
       @let mine = isMine(s);
-      <!-- билет: слева этап и дни, по линии отрыва — корешок с номером пилота, штампом и кнопкой -->
-      <article class="ticket" [class.in]="mine">
+      @let split = !!s.qual_day2_at;
+      <article class="ticket" [class.in]="mine" [class.with-day-stubs]="split">
         <div class="main">
           <p class="kicker mono">SDS · {{ 'signup.ticket' | transloco }}</p>
           <h3>{{ lang() === 'en' && s.title_en ? s.title_en : s.title_ru }}</h3>
           @if (s.track) { <p class="track">{{ s.track }}</p> }
-          <div class="days">
-            @if (s.starts_at) {
-              <div class="day"><span class="dl">{{ (s.qual_day2_at ? 'stage.qualDayOne' : 'home.next.day1') | transloco }}</span><b class="mono">{{ s.starts_at | date: 'dd.MM · HH:mm' }}</b></div>
-            }
-            @if (s.qual_day2_at) {
-              <div class="day"><span class="dl">{{ 'stage.qualDayTwo' | transloco }}</span><b class="mono">{{ s.qual_day2_at | date: 'dd.MM · HH:mm' }}</b></div>
-            }
-            @if (s.battles_at) {
-              <div class="day"><span class="dl">{{ (s.qual_day2_at ? 'stage.battlesShort' : 'home.next.day2') | transloco }}</span><b class="mono">{{ s.battles_at | date: 'dd.MM · HH:mm' }}</b></div>
-            }
-          </div>
-          <p class="count subtle">{{ 'signup.count' | transloco: { n: count(s) } }}</p>
-          @if (mine && s.qual_day2_at) {
-            <div class="day-picker" role="group" [attr.aria-label]="'signup.qualChoose' | transloco">
-              <p>{{ (selectedDay(s) ? 'signup.qualYourDay' : 'signup.qualChoose') | transloco: { day: selectedDay(s) } }}</p>
-              @if (s.status === 'registration') {
-                <div class="day-options">
-                  @for (day of days; track day) {
-                    <button type="button" class="btn" [class.btn-primary]="selectedDay(s) === day" [class.btn-secondary]="selectedDay(s) !== day"
-                      [attr.aria-pressed]="selectedDay(s) === day" [disabled]="busy() || !canChoose(s, day)" (click)="choose(s, day)">
-                      {{ 'signup.qualOption' | transloco: { day: day } }}
-                      <small>{{ 'signup.qualFree' | transloco: { n: free(s, day) } }}</small>
-                    </button>
-                  }
-                </div>
+          @if (split) {
+            <div class="ticket-details">
+              @if (s.battles_at) {
+                <span class="dl">{{ 'stage.battlesShort' | transloco }}</span>
+                <time class="mono" [attr.datetime]="s.battles_at">{{ s.battles_at | date: 'dd.MM · HH:mm' }}</time>
+              }
+            </div>
+          } @else {
+            <div class="days">
+              @if (s.starts_at) {
+                <div class="day"><span class="dl">{{ 'home.next.day1' | transloco }}</span><b class="mono">{{ s.starts_at | date: 'dd.MM · HH:mm' }}</b></div>
+              }
+              @if (s.battles_at) {
+                <div class="day"><span class="dl">{{ 'home.next.day2' | transloco }}</span><b class="mono">{{ s.battles_at | date: 'dd.MM · HH:mm' }}</b></div>
               }
             </div>
           }
+          <p class="count subtle">{{ 'signup.count' | transloco: { n: count(s) } }}</p>
         </div>
         <div class="stub">
           <span class="lbl">{{ 'signup.pilot' | transloco }}</span>
           <b class="num mono">#{{ number() ?? '—' }}</b>
-          <span class="codebox">
-            <i class="code" aria-hidden="true"></i>
-            @if (mine) { <span class="stamp" role="status">✓ {{ 'signup.stamp' | transloco }}</span> }
-          </span>
+          @if (split) {
+            @if (mine) { <span class="admitted" role="status">✓ {{ 'signup.stamp' | transloco }}</span> }
+          } @else {
+            <span class="codebox">
+              <i class="code" aria-hidden="true"></i>
+              @if (mine) { <span class="stamp" role="status">✓ {{ 'signup.stamp' | transloco }}</span> }
+            </span>
+          }
           @if (mine && s.status === 'registration') {
             <button class="leave" (click)="set(s, 'withdrawn')" [disabled]="busy()">{{ 'signup.leave' | transloco }}</button>
           } @else if (!mine && s.reg_closed) {
@@ -75,13 +69,45 @@ interface OpenStage extends QualificationSelection {
             <button class="btn btn-primary join" (click)="set(s, 'registered')" [disabled]="busy() || !hasNumber() || !hasDiscord()">{{ 'signup.joinShort' | transloco }}</button>
           }
         </div>
+        @if (split) {
+          @let choices = choicesFor(s);
+          @let heading = (mine && s.status === 'registration' && choices.selected === null ? 'signup.qualChoose' : 'home.next.qualifying') | transloco;
+          <div class="ticket-days" role="group" [attr.aria-label]="heading">
+            <h4 class="ticket-days-title">{{ heading }}</h4>
+            <div class="day-options">
+              @for (option of choices.days; track option.day) {
+                @let date = option.day === 1 ? s.starts_at : s.qual_day2_at;
+                <button type="button" class="day-stub" [class.selected]="option.selected"
+                  [disabled]="!option.canChoose && !option.selected" [attr.aria-pressed]="mine ? option.selected : null"
+                  [attr.aria-disabled]="busy() || option.selected ? 'true' : null" (click)="choose(s, option.day)">
+                  <span class="day-stub-title">
+                    {{ 'signup.qualOption' | transloco: { day: option.day } }}
+                    @if (option.selected) { <span class="day-stub-check" aria-hidden="true">✓</span> }
+                  </span>
+                  <time class="day-stub-time mono" [attr.datetime]="date">
+                    <b>{{ date | date: 'dd.MM' }}</b>
+                    <span>{{ date | date: 'HH:mm' }}</span>
+                  </time>
+                  @if (mine) {
+                    <span class="day-stub-status">
+                      @if (option.selected) { {{ 'signup.qualSelected' | transloco }} }
+                      @else if (option.closed) { {{ 'signup.qualUnavailable' | transloco }} }
+                      @else if (!option.free) { {{ 'signup.qualNoPlaces' | transloco }} }
+                      @else { {{ 'signup.qualFree' | transloco: { n: option.free } }} }
+                    </span>
+                  }
+                </button>
+              }
+            </div>
+          </div>
+        }
       </article>
     } @empty {
       @if (loading()) { <app-loader [inline]="true" /> } @else { <p class="subtle">{{ 'signup.none' | transloco }}</p> }
     }
     @if (!hasDiscord() && stages().length) { <p class="hint">{{ 'signup.needDiscord' | transloco }}</p> }
     @if (!hasNumber() && stages().length) { <p class="hint">{{ 'signup.needNumber' | transloco }}</p> }
-    @if (error()) { <p class="bad">{{ error() }}</p> }
+    @if (error()) { <p class="bad" role="alert">{{ error() }}</p> }
   `,
   styles: `
     :host { display: grid; gap: 12px; }
@@ -118,12 +144,6 @@ interface OpenStage extends QualificationSelection {
     .dl { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-subtle); }
     .day b { font-size: 15px; }
     .count { margin: 12px 0 0; font-size: 12px; }
-    .day-picker { display: grid; gap: 8px; margin-top: 12px; }
-    .day-picker p { margin: 0; font-size: 13px; }
-    .day-options { display: flex; flex-wrap: wrap; gap: 8px; }
-    .day-options button { flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-    .day-options button[aria-pressed='true'] { opacity: 1; }
-    .day-options small { font-size: 11px; }
     /* корешок: пунктир отрыва, номер пилота, «штрихкод» */
     .stub {
       display: grid; justify-items: center; align-content: center; gap: 6px; padding: 16px 12px;
@@ -171,6 +191,88 @@ interface OpenStage extends QualificationSelection {
       }
       .lbl { width: 100%; text-align: left; }
     }
+    .ticket.with-day-stubs {
+      grid-template-columns: minmax(0, 1fr) clamp(96px, 26%, 132px);
+      mask: none;
+      overflow: hidden;
+      border: 1px solid var(--hairline);
+    }
+    .ticket.with-day-stubs .main { padding: clamp(12px, 3vw, 20px); }
+    .ticket.with-day-stubs .stub {
+      display: grid;
+      align-items: center;
+      justify-content: center;
+      align-content: center;
+      justify-items: center;
+      gap: 5px;
+      height: auto;
+      min-width: 0;
+      padding: 10px 6px;
+      border: 0;
+      background: color-mix(in srgb, var(--surface-1) 35%, transparent);
+      text-align: center;
+    }
+    .with-day-stubs .stub .lbl { width: auto; text-align: center; }
+    .with-day-stubs .stub .join { padding-inline: 5px; width: 100%; min-width: 0; white-space: normal; }
+    .admitted { color: var(--primary); font-weight: 600; font-size: 10px; text-transform: uppercase; }
+    .with-day-stubs .leave { font-size: 11px; line-height: 1.3; }
+    .ticket-details { display: flex; flex-wrap: wrap; gap: 4px 9px; align-items: baseline; margin-top: 10px; }
+    .ticket-details time { font-size: 13px; }
+    .ticket-days { position: relative; grid-column: 1 / -1; border-top: 1px dashed var(--hairline-strong); }
+    .ticket-days::before, .ticket-days::after {
+      content: '';
+      position: absolute;
+      top: -7px;
+      z-index: 1;
+      width: 7px;
+      height: 14px;
+      background: var(--surface-1);
+      pointer-events: none;
+    }
+    .ticket-days::before { left: 0; border-radius: 0 7px 7px 0; }
+    .ticket-days::after { right: 0; border-radius: 7px 0 0 7px; }
+    .ticket-days-title { margin: 0; padding: 9px clamp(12px, 3vw, 20px); color: var(--ink-muted); font-weight: 600; font-size: 12px; }
+    .day-options { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--hairline); }
+    .day-options::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      translate: -50% 0;
+      width: 12px;
+      height: 6px;
+      border-radius: 6px 6px 0 0;
+      background: var(--surface-1);
+      pointer-events: none;
+    }
+    .day-stub {
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      min-width: 0;
+      min-height: 107px;
+      padding: 12px clamp(10px, 3vw, 20px);
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: color-mix(in srgb, var(--surface-2) 85%, var(--surface-1));
+      color: var(--ink);
+      text-align: left;
+      font: inherit;
+      transition: background var(--fast), border-color var(--fast);
+    }
+    .day-stub + .day-stub { border-inline-start: 1px dashed var(--hairline-strong); }
+    .day-stub:not(:disabled):not([aria-disabled='true']) { cursor: pointer; }
+    .day-stub:not(:disabled):not([aria-disabled='true']):hover, .day-stub.selected {
+      background: linear-gradient(145deg, var(--primary-soft), var(--surface-2));
+      border-bottom-color: var(--primary);
+    }
+    .day-stub:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; z-index: 1; }
+    .day-stub-title { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+    .day-stub-check, .day-stub.selected .day-stub-status { color: var(--primary); }
+    .day-stub-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; line-height: 1; }
+    .day-stub-time b { font-size: clamp(20px, 5vw, 26px); font-weight: 600; }
+    .day-stub-time span { font-size: 13px; color: var(--ink-muted); }
+    .day-stub-status { color: var(--ink-muted); font-size: 12px; }
     .hint { color: var(--warning); font-size: 13px; margin: 0; }
     .bad { color: var(--error); font-size: 13px; margin: 0; }
   `,
@@ -192,7 +294,6 @@ export class StageSignup implements OnInit {
   protected readonly error = signal<string | null>(null);
   private readonly transloco = inject(TranslocoService);
   private readonly destroy = inject(DestroyRef);
-  protected readonly days = [1, 2] as const;
   protected readonly lang = signal(this.transloco.getActiveLang());
 
   constructor() {
@@ -214,7 +315,7 @@ export class StageSignup implements OnInit {
     if (error) return this.error.set(error.message);
     this.stages.set(data.filter((s) => s.status === 'registration' || this.isMine(s)));
     const mine = data.filter((s) => s.status === 'registration' && s.qual_day2_at && this.isMine(s));
-    this.daySelection.emit(mine.length ? mine.every((s) => this.selectedDay(s) !== null) : null);
+    this.daySelection.emit(mine.length ? mine.every((s) => this.choicesFor(s).selected !== null) : null);
   }
 
   protected isMine(s: OpenStage) {
@@ -225,20 +326,12 @@ export class StageSignup implements OnInit {
     return s.registrations.filter((r) => r.status === 'registered').length;
   }
 
-  protected selectedDay(s: OpenStage) {
-    return s.registrations.find((r) => r.profile_id === this.profileId() && r.status === 'registered')?.qual_day ?? null;
-  }
-
-  protected free(s: OpenStage, day: QualificationDay) {
-    return qualificationChoices(s, this.profileId()).days[day - 1].free;
-  }
-
-  protected canChoose(s: OpenStage, day: QualificationDay) {
-    return qualificationChoices(s, this.profileId()).days[day - 1].canChoose;
+  protected choicesFor(s: OpenStage) {
+    return qualificationChoices(s, this.profileId());
   }
 
   protected async choose(s: OpenStage, day: QualificationDay) {
-    if (!this.canChoose(s, day)) return;
+    if (this.busy() || !this.choicesFor(s).days[day - 1].canChoose) return;
     this.busy.set(true);
     this.error.set(null);
     const { error } = await supabase.rpc('choose_qualification_day', { p_stage: s.id, p_day: day });
