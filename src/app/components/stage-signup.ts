@@ -192,10 +192,15 @@ interface OpenStage extends QualificationSelection {
       .lbl { width: 100%; text-align: left; }
     }
     .ticket.with-day-stubs {
+      --perforation: color-mix(in srgb, var(--ink) 44%, var(--surface-2));
       grid-template-columns: minmax(0, 1fr) clamp(96px, 26%, 132px);
       mask: none;
       overflow: hidden;
       border: 1px solid var(--hairline);
+      background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 7%, var(--surface-2)), var(--surface-2) 85%);
+    }
+    .ticket.with-day-stubs.in {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 12%, var(--surface-2)), var(--surface-2) 85%);
     }
     .ticket.with-day-stubs .main { padding: clamp(12px, 3vw, 20px); }
     .ticket.with-day-stubs .stub {
@@ -209,7 +214,6 @@ interface OpenStage extends QualificationSelection {
       min-width: 0;
       padding: 10px 6px;
       border: 0;
-      background: color-mix(in srgb, var(--surface-1) 35%, transparent);
       text-align: center;
     }
     .with-day-stubs .stub .lbl { width: auto; text-align: center; }
@@ -218,30 +222,47 @@ interface OpenStage extends QualificationSelection {
     .with-day-stubs .leave { font-size: 11px; line-height: 1.3; }
     .ticket-details { display: flex; flex-wrap: wrap; gap: 4px 9px; align-items: baseline; margin-top: 10px; }
     .ticket-details time { font-size: 13px; }
-    .ticket-days { position: relative; grid-column: 1 / -1; border-top: 1px dashed var(--hairline-strong); }
+    .ticket-days {
+      position: relative;
+      grid-column: 1 / -1;
+      padding-top: 2px;
+      background: repeating-linear-gradient(90deg, var(--perforation) 0 6px, transparent 6px 12px) center top / 100% 2px no-repeat, var(--surface-2);
+    }
     .ticket-days::before, .ticket-days::after {
       content: '';
       position: absolute;
-      top: -7px;
+      top: -8px;
       z-index: 1;
-      width: 7px;
-      height: 14px;
+      width: 9px;
+      height: 18px;
       background: var(--surface-1);
       pointer-events: none;
     }
-    .ticket-days::before { left: 0; border-radius: 0 7px 7px 0; }
-    .ticket-days::after { right: 0; border-radius: 7px 0 0 7px; }
+    .ticket-days::before { left: 0; border-radius: 0 9px 9px 0; }
+    .ticket-days::after { right: 0; border-radius: 9px 0 0 9px; }
     .ticket-days-title { margin: 0; padding: 9px clamp(12px, 3vw, 20px); color: var(--ink-muted); font-weight: 600; font-size: 12px; }
     .day-options { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--hairline); }
+    .day-options::before {
+      content: '';
+      position: absolute;
+      inset-block: 0 7px;
+      left: 50%;
+      translate: -50% 0;
+      z-index: 1;
+      width: 2px;
+      background: repeating-linear-gradient(180deg, var(--perforation) 0 5px, transparent 5px 10px);
+      pointer-events: none;
+    }
     .day-options::after {
       content: '';
       position: absolute;
       bottom: 0;
       left: 50%;
       translate: -50% 0;
-      width: 12px;
-      height: 6px;
-      border-radius: 6px 6px 0 0;
+      z-index: 1;
+      width: 14px;
+      height: 7px;
+      border-radius: 7px 7px 0 0;
       background: var(--surface-1);
       pointer-events: none;
     }
@@ -254,16 +275,15 @@ interface OpenStage extends QualificationSelection {
       padding: 12px clamp(10px, 3vw, 20px);
       border: 0;
       border-bottom: 2px solid transparent;
-      background: color-mix(in srgb, var(--surface-2) 85%, var(--surface-1));
+      background: var(--surface-2);
       color: var(--ink);
       text-align: left;
       font: inherit;
       transition: background var(--fast), border-color var(--fast);
     }
-    .day-stub + .day-stub { border-inline-start: 1px dashed var(--hairline-strong); }
     .day-stub:not(:disabled):not([aria-disabled='true']) { cursor: pointer; }
     .day-stub:not(:disabled):not([aria-disabled='true']):hover, .day-stub.selected {
-      background: linear-gradient(145deg, var(--primary-soft), var(--surface-2));
+      background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 14%, var(--surface-2)), color-mix(in srgb, var(--primary) 6%, var(--surface-2)));
       border-bottom-color: var(--primary);
     }
     .day-stub:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; z-index: 1; }

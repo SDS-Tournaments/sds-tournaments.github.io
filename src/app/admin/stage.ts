@@ -111,7 +111,7 @@ const CRITS: { key: Crit; label: string }[] = [
           Запись пилотов: <b [class.off]="st.reg_closed">{{ st.reg_closed ? 'закрыта' : 'открыта' }}</b>
           <button type="button" class="btn btn-secondary" (click)="toggleReg()" [disabled]="busy()">{{ st.reg_closed ? '🔓 Открыть снова' : '🔒 Закрыть регистрацию' }}</button>
           @if (st.qual_day2_at) {
-            <button type="button" class="btn btn-ghost" (click)="announceSchedule()" [disabled]="busy()">Сообщить расписание в Discord</button>
+            <button type="button" class="btn btn-ghost" (click)="announceSchedule()" [disabled]="busy()">Объявить о двух днях в Discord</button>
           }
         </p>
       }
@@ -568,14 +568,14 @@ export class AdminStage implements OnInit {
 
   protected async announceSchedule() {
     const st = this.st();
-    if (!st || !confirm('Отправить сохранённое расписание и ссылку на выбор дня в Discord?')) return;
+    if (!st?.qual_day2_at || !confirm('Отправить в Discord объявление о двух днях квалификации, сохранённое расписание и ссылку на выбор дня?')) return;
     this.busy.set(true);
     const result = await notify('schedule', st.id);
     this.busy.set(false);
     if (!result || result.error || !result.data?.sent) {
       return this.note(result?.data?.skipped ?? result?.error?.message ?? 'Не удалось отправить объявление. Проверьте вебхуки в админке Discord.', false);
     }
-    this.note('Расписание отправлено в Discord', true);
+    this.note('Объявление о двух днях отправлено в Discord', true);
   }
 
   /** снять с эфира / вернуть: этап идёт, но LIVE на сайте только когда трансляция есть */
