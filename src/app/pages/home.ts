@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
@@ -8,6 +8,8 @@ import { NextStage } from '../components/next-stage';
 import { RoadStage, SeasonRoad } from '../components/season-road';
 import { currentSeason, loadStandings, PilotStanding, TeamStanding } from '../data/standings';
 import { Reveal } from '../reveal';
+import { betweenQualificationDays, QualificationSchedule } from '../qualification';
+import { litePoll, SLOW_POLL_MS } from '../lite';
 
 // Главная: ближайший/идущий этап, LIVE с Twitch, лидеры сезона, спонсоры
 @Component({
@@ -42,6 +44,9 @@ import { Reveal } from '../reveal';
           [stage]="next() ? stageTitle(next()!) : null"
           [startsAt]="next()?.starts_at ? toDate(next()!.starts_at!) : null"
           [battlesAt]="next()?.battles_at ? toDate(next()!.battles_at!) : null"
+          [qualDayTwoAt]="next()?.qual_day2_at ? toDate(next()!.qual_day2_at!) : null"
+          [dayOneDone]="!!next()?.qual_day1_done"
+          [activeQualDay]="next()?.qualifying_day ?? 1"
           [registered]="nextCount()"
           [status]="next()?.status ?? 'registration'"
           [regClosed]="!!next()?.reg_closed"
@@ -113,7 +118,7 @@ import { Reveal } from '../reveal';
         @for (step of steps; track step; let i = $index) {
           <article class="card card-hover step" reveal [style.--i]="i">
             <span class="step-no mono">0{{ i + 1 }}</span>
-            <span class="day mono">{{ (i === 0 ? 'home.how.day1' : 'home.how.day2') | transloco }}</span>
+            <span class="day mono">{{ (i === 0 ? 'home.how.qualWeekend' : 'home.how.battleWeekend') | transloco }}</span>
             <h3>{{ 'home.how.' + step + '.title' | transloco }}</h3>
             <p class="muted">{{ 'home.how.' + step + '.text' | transloco }}</p>
           </article>
@@ -329,6 +334,7 @@ export class Home implements OnInit {
   protected readonly sponsors = signal<Sponsor[]>([]);
   protected readonly general = computed(() => this.sponsors().find((s) => s.tier === 'general') ?? null);
   private readonly lang = signal(inject(TranslocoService).getActiveLang());
+  private readonly destroy = inject(DestroyRef);
   private readonly rawRoad = signal<(Omit<RoadStage, 'title'> & { title_ru: string; title_en: string | null })[]>([]);
   protected readonly road = computed<RoadStage[]>(() =>
     this.rawRoad().map((s) => ({ ...s, title: this.lang() === 'en' && s.title_en ? s.title_en : s.title_ru })),
@@ -345,11 +351,12 @@ export class Home implements OnInit {
     } finally {
       this.ready.set(true);
     }
+    if (this.next()?.qual_day2_at) this.destroy.onDestroy(litePoll(() => this.next()?.qual_day2_at && this.refreshSchedule(), SLOW_POLL_MS));
   }
 
   private async load() {
     const [stages, settings, sponsors, season] = await Promise.all([
-      supabase.from('stages').select('id, title_ru, title_en, track, starts_at, battles_at, status, reg_closed, off_air, twitch_channel').in('status', ['registration', 'qualifying', 'qual_done', 'battles']).order('starts_at'),
+      supabase.from('stages').select('id, title_ru, title_en, track, starts_at, battles_at, qual_day2_at, qualifying_day, qual_day1_done, status, reg_closed, off_air, twitch_channel').in('status', ['registration', 'qualifying', 'qual_done', 'battles']).order('starts_at'),
       supabase.from('app_settings').select('twitch_channel').single(),
       supabase.from('sponsors').select('id, name, logo_url, url, tier').order('tier').order('sort'),
       currentSeason(),
@@ -389,10 +396,28 @@ export class Home implements OnInit {
     return s.track ? `${t} · ${s.track}` : t;
   }
 
+  private async refreshSchedule() {
+    const stage = this.next();
+    if (!stage) return;
+    const { data } = await supabase.from('stages')
+      .select('starts_at, battles_at, qual_day2_at, qualifying_day, qual_day1_done, status, reg_closed, off_air, twitch_channel')
+      .eq('id', stage.id).single();
+    if (!data) return;
+    if (data.status === 'finished') return this.load();
+    this.next.set({ ...stage, ...data });
+    this.rawRoad.update((road) => road.map((s) => s.id === stage.id ? { ...s, status: data.status, starts_at: this.nextStageDate(data) } : s));
+  }
+
+  private nextStageDate(stage: QualificationSchedule & { status: string }) {
+    if (stage.status === 'qual_done' || (stage.status === 'battles' && stage.qual_day2_at)) return stage.battles_at ?? stage.starts_at;
+    if (stage.status === 'qualifying' && (betweenQualificationDays(stage) || stage.qualifying_day === 2)) return stage.qual_day2_at ?? stage.starts_at;
+    return stage.starts_at;
+  }
+
   private async loadRoad(seasonId: number) {
     const { data: stages } = await supabase
       .from('stages')
-      .select('id, ord, title_ru, title_en, track, starts_at, battles_at, status')
+      .select('id, ord, title_ru, title_en, track, starts_at, battles_at, qual_day2_at, qualifying_day, qual_day1_done, status')
       .eq('season_id', seasonId)
       .order('ord');
     const ids = (stages ?? []).map((s) => s.id);
@@ -401,7 +426,7 @@ export class Home implements OnInit {
       : { data: [] };
     const winner = new Map(((wins ?? []) as unknown as { stage_id: number; pilot: { nickname: string } | null }[]).map((w) => [w.stage_id, w.pilot?.nickname ?? null]));
     this.rawRoad.set(
-      (stages ?? []).map((s) => ({ ...s, starts_at: s.status === 'qual_done' && s.battles_at ? s.battles_at : s.starts_at, winner: winner.get(s.id) ?? null })),
+      (stages ?? []).map((s) => ({ ...s, starts_at: this.nextStageDate(s), winner: winner.get(s.id) ?? null })),
     );
   }
 
@@ -414,7 +439,7 @@ export class Home implements OnInit {
   }
 }
 
-interface StageCard {
+interface StageCard extends QualificationSchedule {
   id: number;
   title_ru: string;
   title_en: string | null;

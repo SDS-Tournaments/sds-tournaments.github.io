@@ -1,17 +1,19 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, CdkDropListGroup, moveItemInArray, transferArrayItem } from '@angular/cdk/drag-drop';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, DestroyRef, inject, input, isDevMode, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, isDevMode, OnChanges, OnInit, signal, SimpleChanges } from '@angular/core';
 import { supabase } from '../auth';
 import { litePoll } from '../lite';
 import { notify } from '../notify';
 import { assignGroups } from '../scoring/scoring';
 import { confirmedFirst, GroupMeta, groupLabel, restoreSpot } from '../groups';
+import { onQualificationDay, qualificationCapacity, QualificationDay, qualificationGroupMeta } from '../qualification';
 
 interface Reg {
   profile_id: string;
   group_no: number | null;
   queue_order: number | null;
   status: string;
+  qual_day: number | null;
   created_at: string;
   profile: { nickname: string; start_number: number | null; avatar_url: string | null } | null;
   team: { name: string } | null;
@@ -36,7 +38,37 @@ const SAVE_PAUSE_MS = 1000;
           <button class="btn btn-ghost" (click)="load()" [disabled]="busy()">↻ Обновить</button>
         </div>
       </header>
-      @if (status() === 'registration') {
+      @if (splitSchedule()) {
+        <div class="row" aria-label="Дни квалификации">
+          @for (d of days; track d) {
+            <button type="button" class="btn" [class.btn-primary]="day() === d" [class.btn-secondary]="day() !== d" [attr.aria-pressed]="day() === d" [disabled]="busy()" (click)="selectDay(d)">
+              День {{ d }} · {{ dayCounts()[d] }}/{{ capacity() }}
+            </button>
+          }
+          @if (canAssignRemaining() && withoutDay().length) {
+            <button type="button" class="btn btn-ghost" (click)="assignRemaining()" [disabled]="busy() || dirty()">Распределить без дня · {{ withoutDay().length }}</button>
+          }
+        </div>
+        @if (withoutDay().length && canMoveDay()) {
+          <div class="group">
+            <h3>День пока не выбран</h3>
+            <ol>
+              @for (r of withoutDay(); track r.profile_id) {
+                <li class="pilot">
+                  <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
+                  <span class="who">{{ r.profile?.nickname }}</span>
+                  @if (canAssignRemaining()) {
+                    <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, 1)" [disabled]="busy() || dirty()">День 1</button>
+                  }
+                  <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, 2)" [disabled]="busy() || dirty()">День 2</button>
+                  <button class="x" title="Снять с этапа" (click)="withdraw(r)">✕</button>
+                </li>
+              }
+            </ol>
+          </div>
+        }
+      }
+      @if (canCheckIn()) {
         <div class="checkin">
           <span>Подтвердили участие: <b class="mono">{{ confirmedCount() }}</b> из {{ total() }} · <span class="subtle">{{ checkinNote() }}</span></span>
           <button class="btn btn-primary" (click)="closeAndRebuild()" [disabled]="busy() || !total()">{{ closed() ? 'Перестроить группы ещё раз' : 'Закрыть подтверждение и перестроить группы' }}</button>
@@ -48,12 +80,15 @@ const SAVE_PAUSE_MS = 1000;
       <ng-template #row let-r>
         <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
         <span class="who"><span class="nick">{{ r.profile?.nickname }}</span>@if (r.status === 'no_show') { <span class="ns">неявка</span> } @else if (discord().get(r.profile_id); as d) { <span class="dc mono subtle" title="Discord">{{ d }}</span> } @else { <span class="nodc">нет Discord</span> }</span>
-        @if (r.status === 'no_show') {
+        @if (r.status === 'no_show' && canRestore()) {
           <button class="btn btn-ghost back" (click)="restore(r)" [disabled]="busy()">Вернуть</button>
         } @else {
           <span class="team subtle">{{ r.team?.name ?? '' }}</span>
         }
-        <button class="ci" [class.on]="checked().has(r.profile_id)" [attr.aria-pressed]="checked().has(r.profile_id)" title="Подтвердил участие" aria-label="Подтвердил участие" (click)="toggleCheck(r)">✓</button>
+        @if (canMoveDay()) {
+          <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, day() === 1 ? 2 : 1)" [disabled]="busy() || dirty()">В день {{ day() === 1 ? 2 : 1 }}</button>
+        }
+        <button class="ci" [class.on]="checked().has(r.profile_id)" [attr.aria-pressed]="checked().has(r.profile_id)" [disabled]="busy()" title="Подтвердил участие" aria-label="Подтвердил участие" (click)="toggleCheck(r)">✓</button>
         <button class="x" title="Снять с этапа" (click)="withdraw(r)">✕</button>
       </ng-template>
 
@@ -145,7 +180,7 @@ const SAVE_PAUSE_MS = 1000;
     ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; min-height: 44px; }
     .pilot {
       display: grid;
-      grid-template-columns: 20px 40px 1fr auto 24px 24px;
+      grid-template-columns: 20px 40px minmax(0, 1fr) repeat(4, auto);
       align-items: center;
       gap: 8px;
       padding: 8px 10px;
@@ -176,8 +211,24 @@ const SAVE_PAUSE_MS = 1000;
     .bad { color: var(--error); }
   `,
 })
-export class AdminParticipants implements OnInit {
+export class AdminParticipants implements OnInit, OnChanges {
   readonly stageId = input.required<number>();
+  readonly splitSchedule = input(false);
+  readonly activeDay = input(1);
+  readonly stageStatus = input('');
+  protected readonly days = [1, 2] as const;
+  protected readonly day = signal<QualificationDay>(1);
+  protected readonly dayCounts = signal({ 1: 0, 2: 0 });
+  protected readonly capacity = signal(0);
+  protected readonly withoutDay = signal<Reg[]>([]);
+  protected readonly canAssignRemaining = computed(() => ['draft', 'registration'].includes(this.status()));
+  protected readonly canCheckIn = computed(() => this.status() === 'registration' ||
+    (this.splitSchedule() && this.status() === 'qualifying' && this.activeDay() === 1 && this.day() === 2));
+  protected readonly canMoveDay = computed(() => this.splitSchedule() &&
+    (this.canAssignRemaining() || (this.status() === 'qualifying' && this.activeDay() === 1 && this.day() === 1)));
+  protected readonly canRestore = computed(() => !this.splitSchedule() ||
+    (this.status() === 'qualifying' && this.activeDay() === this.day() && !(this.day() === 1 && this.firstDayDone())));
+  private readonly firstDayDone = signal(false);
   protected readonly unassigned = signal<Reg[]>([]);
   protected readonly groups = signal<Reg[][]>([]);
   /** буфер и название — по позиции группы, параллельно groups */
@@ -201,9 +252,39 @@ export class AdminParticipants implements OnInit {
   private readonly destroy = inject(DestroyRef);
 
   ngOnInit() {
-    this.load();
     // только галочки — опрос не трогает группы, которые админ может сейчас перетаскивать
-    this.destroy.onDestroy(litePoll(() => this.status() === 'registration' && this.loadChecks(), 15_000));
+    this.destroy.onDestroy(litePoll(() => this.canCheckIn() && this.loadChecks(), 15_000));
+  }
+
+  ngOnChanges(changes: SimpleChanges) {
+    if (changes['activeDay'] || changes['stageId']) this.day.set(this.activeDay() === 2 ? 2 : 1);
+    if (!this.splitSchedule()) this.day.set(1);
+    void this.load();
+  }
+
+  protected async selectDay(day: QualificationDay) {
+    if (day === this.day() || (this.dirty() && !confirm('Переключить день без сохранения очереди?'))) return;
+    this.day.set(day);
+    await this.load();
+  }
+
+  protected async assignRemaining() {
+    if (!confirm('Распределить пилотов без выбранного дня по свободным местам?')) return;
+    this.busy.set(true);
+    const { data, error } = await supabase.rpc('assign_remaining_qualification_days', { p_stage: this.stageId() });
+    this.busy.set(false);
+    if (error) return this.note(error.message, false);
+    await this.load();
+    this.note(`Распределено пилотов: ${data}`, true);
+  }
+
+  protected async moveToDay(r: Reg, day: QualificationDay) {
+    this.busy.set(true);
+    const { error } = await supabase.rpc('move_pilot_qualification_day', { p_stage: this.stageId(), p_pilot: r.profile_id, p_day: day });
+    this.busy.set(false);
+    if (error) return this.note(error.message, false);
+    await this.load();
+    this.note(`${r.profile?.nickname ?? 'Пилот'} · День ${day}`, true);
   }
 
   private async loadChecks() {
@@ -231,13 +312,15 @@ export class AdminParticipants implements OnInit {
   /** Подтвердившие занимают первые группы, остальные — за ними; буферы не меняются */
   async closeAndRebuild() {
     if (this.dirty()) return this.note('Сначала сохраните очередь или нажмите «Обновить»', false);
-    const { count, error: e0 } = await supabase.from('qual_runs').select('profile_id', { count: 'exact', head: true }).eq('stage_id', this.stageId());
+    await this.load();
+    const pilots = [...this.groups().flat(), ...this.unassigned()].map((r) => r.profile_id);
+    if (!pilots.length) return;
+    const { count, error: e0 } = await supabase.from('qual_runs').select('profile_id', { count: 'exact', head: true }).eq('stage_id', this.stageId()).in('profile_id', pilots);
     if (e0) return this.note(e0.message, false);
     if (count) return this.note('Уже есть оценки — перестраивать группы нельзя', false);
-    await this.load();
     if (!confirm(`Закрыть подтверждение и перестроить группы?\n\nПодтвердили: ${this.confirmedCount()} из ${this.total()}. Они займут первые группы, остальные пойдут за ними. Буферы не изменятся. В Discord уйдёт сообщение.`)) return;
     this.busy.set(true);
-    const { error } = await supabase.from('stages').update({ checkin_closed: true }).eq('id', this.stageId());
+    const { error } = await supabase.from('stages').update(this.day() === 2 ? { checkin_closed_day2: true } : { checkin_closed: true }).eq('id', this.stageId());
     if (error) {
       this.busy.set(false);
       return this.note(error.message, false);
@@ -246,7 +329,7 @@ export class AdminParticipants implements OnInit {
     const current = [...this.groups().filter((_, i) => !this.meta()[i]?.buffer).flat(), ...this.unassigned()];
     this.arrange(confirmedFirst(current, (r) => r.status === 'registered' && this.checked().has(r.profile_id)));
     if (!(await this.save())) return;
-    notify('groups_ready', this.stageId());
+    notify('groups_ready', this.stageId(), this.day());
     this.note('Группы перестроены, сообщение ушло в Discord', true);
   }
 
@@ -268,22 +351,33 @@ export class AdminParticipants implements OnInit {
   async load() {
     const { data, error } = await supabase
       .from('registrations')
-      .select('profile_id, group_no, queue_order, status, created_at, profile:profiles(nickname, start_number, avatar_url), team:teams(name)')
+      .select('profile_id, qual_day, group_no, queue_order, status, created_at, profile:profiles(nickname, start_number, avatar_url), team:teams(name)')
       .eq('stage_id', this.stageId())
-      .in('status', ['registered', 'no_show'])
+      .neq('status', 'withdrawn')
       .order('queue_order', { nullsFirst: false })
       .order('created_at');
     if (error) return this.note(error.message, false);
-    const rows = data as unknown as Reg[];
-    const { data: st } = await supabase.from('stages').select('group_meta, status, checkin_closed, starts_at').eq('id', this.stageId()).single();
-    this.status.set(st?.status ?? '');
-    this.closed.set(!!st?.checkin_closed);
-    this.startsAt.set(st?.starts_at ?? null);
+    const { data: st, error: stageError } = await supabase.from('stages')
+      .select('group_meta, group_meta_day2, status, qual_day1_done, checkin_closed, checkin_closed_day2, starts_at, qual_day2_at')
+      .eq('id', this.stageId()).single();
+    if (stageError) return this.note(stageError.message, false);
+    const day = this.day();
+    const all = data as unknown as Reg[];
+    const registered = all.filter((r) => r.status === 'registered');
+    const rows = all.filter((r) => (r.status === 'registered' || r.status === 'no_show') &&
+      onQualificationDay(r, !!st.qual_day2_at, day));
+    this.withoutDay.set(registered.filter((r) => r.qual_day === null));
+    this.dayCounts.set({ 1: registered.filter((r) => r.qual_day === 1).length, 2: registered.filter((r) => r.qual_day === 2).length });
+    this.capacity.set(qualificationCapacity(all.length));
+    this.status.set(st.status);
+    this.firstDayDone.set(st.qual_day1_done);
+    this.closed.set(day === 2 ? st.checkin_closed_day2 : st.checkin_closed);
+    this.startsAt.set(day === 2 ? st.qual_day2_at : st.starts_at);
     await this.loadChecks();
-    const { data: dc } = await supabase.from('pilot_contacts').select('profile_id, discord').in('profile_id', rows.map((r) => r.profile_id));
+    const { data: dc } = await supabase.from('pilot_contacts').select('profile_id, discord').in('profile_id', all.map((r) => r.profile_id));
     this.discord.set(new Map((dc ?? []).map((c) => [c.profile_id, c.discord])));
     const max = Math.max(0, ...rows.map((r) => r.group_no ?? 0));
-    const meta = (st?.group_meta ?? []) as GroupMeta[];
+    const meta = qualificationGroupMeta(st, day);
     const count = Math.max(max, meta.length);
     this.groups.set(Array.from({ length: count }, (_, g) => rows.filter((r) => r.group_no === g + 1)));
     this.meta.set(Array.from({ length: count }, (_, g) => meta[g] ?? {}));
@@ -380,7 +474,8 @@ export class AdminParticipants implements OnInit {
       // только изменённые: перезапись всех ~140 строк разом положила базу 2026-10-31 (каждая строка — событие каждому подписчику)
       .filter((x) => x.r.group_no !== x.group_no || x.r.queue_order !== x.queue_order)
       .map((x) => ({ stage_id: this.stageId(), profile_id: x.r.profile_id, group_no: x.group_no, queue_order: x.queue_order }));
-    const { error: e1 } = await supabase.from('stages').update({ group_meta: meta }).eq('id', this.stageId());
+    const day = this.day();
+    const { error: e1 } = await supabase.from('stages').update(day === 2 ? { group_meta_day2: meta } : { group_meta: meta }).eq('id', this.stageId());
     let error = e1;
     // порциями с паузой: каждая строка — событие каждому открытому пульту, лимит Realtime на Free — 100 сообщений в секунду
     for (let i = 0; !error && i < rows.length; i += SAVE_CHUNK) {
@@ -388,7 +483,10 @@ export class AdminParticipants implements OnInit {
         this.note(`Сохраняю… ${i} из ${rows.length}`, true);
         await new Promise((r) => setTimeout(r, SAVE_PAUSE_MS));
       }
-      ({ error } = await supabase.from('registrations').upsert(rows.slice(i, i + SAVE_CHUNK)));
+      const batch = rows.slice(i, i + SAVE_CHUNK);
+      ({ error } = this.splitSchedule()
+        ? await supabase.rpc('save_qualification_queue', { p_stage: this.stageId(), p_day: day, p_rows: batch })
+        : await supabase.from('registrations').upsert(batch));
     }
     this.busy.set(false);
     if (error) {

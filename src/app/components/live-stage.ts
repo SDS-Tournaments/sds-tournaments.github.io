@@ -5,7 +5,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../auth';
 import { qualStandings, duelOrder } from '../scoring/scoring';
 import { Loader } from './loader';
-import { StageGroups } from './stage-groups';
+import { StageGroups, StageGroupSchedule } from './stage-groups';
 import { PredictionPoll } from './prediction-poll';
 import { loadPredictionCounts, PredictionCount } from '../predict';
 import { mockStage } from '../overlay/mock';
@@ -254,11 +254,12 @@ export class LiveStage implements OnInit {
   protected readonly wide = signal(false);
   // анимации появления страниц (transform) иначе «запирают» position: fixed внутри себя; прокрутку под окном — блокируем
   private readonly wideRoot = effect(() => document.documentElement.classList.toggle('live-wide', this.wide()));
-  private readonly regs = signal<{ profile_id: string; group_no: number | null; queue_order: number | null; profile: Pilot | null }[]>([]);
+  private readonly regs = signal<{ profile_id: string; group_no: number | null; queue_order: number | null; qual_day?: number | null; profile: Pilot | null }[]>([]);
   private readonly runs = signal<Run[]>([]);
   private readonly groupMeta = signal<GroupMeta[]>([]);
+  private readonly groupSchedule = signal<StageGroupSchedule | null>(null);
   /** группы берут те же данные — без второй загрузки и второго подключения */
-  protected readonly groupsData = computed(() => ({ regs: this.regs(), runs: this.runs(), meta: this.groupMeta() }));
+  protected readonly groupsData = computed(() => ({ regs: this.regs(), runs: this.runs(), stage: this.groupSchedule(), meta: this.groupMeta() }));
   private readonly live = inject(Live);
   private readonly battles = signal<Battle[]>([]);
   /** итоги прогнозов зрителей этапа */
@@ -278,7 +279,7 @@ export class LiveStage implements OnInit {
   });
   protected readonly top = computed(() =>
     qualStandings(
-      this.regs().map((r) => ({ id: r.profile_id, queueOrder: r.queue_order ?? 1e9, runs: this.runs().filter((x) => x.profile_id === r.profile_id) })),
+      this.regs().map((r) => ({ id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9, runs: this.runs().filter((x) => x.profile_id === r.profile_id) })),
     ),
   );
   private readonly sorted = computed(() => [...this.battles()].sort(duelOrder));
@@ -366,13 +367,13 @@ export class LiveStage implements OnInit {
   private async loadRegs() {
     const id = this.stageId();
     const [regs, st] = await Promise.all([
-      supabase.from('registrations').select('profile_id, group_no, queue_order, profile:profiles(nickname, start_number, avatar_url)').eq('stage_id', id).eq('status', 'registered'),
-      supabase.from('stages').select('group_meta').eq('id', id).single(),
+      supabase.from('registrations').select('profile_id, qual_day, group_no, queue_order, profile:profiles(nickname, start_number, avatar_url)').eq('stage_id', id).eq('status', 'registered'),
+      supabase.from('stages').select('starts_at, qual_day2_at, qual_day1_done, qualifying_day, group_meta, group_meta_day2, status, off_air').eq('id', id).single(),
     ]);
-    const r = (regs.data ?? []) as unknown as { profile_id: string; group_no: number | null; queue_order: number | null; profile: Pilot | null }[];
+    const r = (regs.data ?? []) as unknown as { profile_id: string; group_no: number | null; queue_order: number | null; qual_day: number | null; profile: Pilot | null }[];
     this.pilots.set(new Map(r.map((x) => [x.profile_id, x.profile ?? { nickname: '?', start_number: null }])));
     this.regs.set(r);
-    this.groupMeta.set((st.data?.group_meta ?? []) as GroupMeta[]);
+    if (st.data) this.groupSchedule.set(st.data);
   }
 
   /** оценка из сообщения Realtime; total — генерируемый столбец, в сообщении его может не быть — считаем сами */

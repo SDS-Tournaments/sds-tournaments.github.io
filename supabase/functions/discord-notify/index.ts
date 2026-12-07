@@ -32,9 +32,14 @@ const T = {
     testTitle: '✅ Вебхук работает',
     testText: 'Тестовое сообщение из «Админка → Discord». Сюда будут приходить: открытие регистрации, старт этапа, итоги и новые протесты.',
     regTitle: '📝 Открыта регистрация',
+    scheduleTitle: '📅 Расписание этапа обновлено',
     day1: 'День 1 · Квалификация',
     day2: 'День 2 · Парные заезды Top 32',
     regWhere: 'Регистрация — в личном кабинете на сайте',
+    chooseDay: 'Записались на этап? Выберите день квалификации в личном кабинете.',
+    quals: 'Квалификация',
+    day: 'День',
+    pairs: 'Парные заезды Top 32',
     liveTitle: '🔴 LIVE — этап начался',
     liveText: 'Квалификация уже идёт!',
     table: 'Онлайн-таблица',
@@ -59,9 +64,14 @@ const T = {
     testTitle: '✅ Webhook works',
     testText: 'Test message from the SDS admin panel. This channel will get: registration opening, round start, results.',
     regTitle: '📝 Registration is open',
+    scheduleTitle: '📅 Round schedule updated',
     day1: 'Day 1 · Qualifying',
     day2: 'Day 2 · Top 32 battles',
     regWhere: 'Sign up in your account on the website',
+    chooseDay: 'Already signed up? Choose your qualifying day in your account.',
+    quals: 'Qualifying',
+    day: 'Day',
+    pairs: 'Top 32 battles',
     liveTitle: '🔴 LIVE — the round has started',
     liveText: 'Qualifying is underway!',
     table: 'Live standings',
@@ -87,10 +97,15 @@ const T = {
 async function stageInfo(id: number) {
   const { data } = await db
     .from('stages')
-    .select('id, ord, title_ru, title_en, track, starts_at, battles_at, twitch_channel, group_meta, season:seasons(id, title, team_counted)')
+    .select('id, ord, title_ru, title_en, track, starts_at, qual_day2_at, qualifying_day, qual_day1_done, battles_at, twitch_channel, group_meta, group_meta_day2, season:seasons(id, title, team_counted)')
     .eq('id', id)
     .single();
-  return data as unknown as { id: number; ord: number; title_ru: string; title_en: string | null; track: string | null; starts_at: string | null; battles_at: string | null; twitch_channel: string | null; group_meta: GroupMeta[] | null; season: { id: number; title: string } };
+  return data as unknown as {
+    id: number; ord: number; title_ru: string; title_en: string | null; track: string | null;
+    starts_at: string | null; qual_day2_at: string | null; qualifying_day: number; qual_day1_done: boolean;
+    battles_at: string | null; twitch_channel: string | null;
+    group_meta: GroupMeta[] | null; group_meta_day2: GroupMeta[] | null; season: { id: number; title: string };
+  };
 }
 
 type GroupMeta = { buffer?: boolean; name?: string | null };
@@ -121,7 +136,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
 
   const body = await req.json();
-  const { type, id, lang } = body;
+  const { type, id, lang, day } = body;
   const { data: settings } = await db.from('private_settings').select('discord_webhook_url, discord_webhook_en, discord_webhook_test, discord_test_mode, cron_secret').eq('id', 1).single();
   const cron = type === 'checkin_open' && !!settings?.cron_secret && req.headers.get('x-cron-secret') === settings.cron_secret;
 
@@ -186,11 +201,24 @@ Deno.serve(async (req) => {
     if (!s) return json({ error: 'Этап не найден' }, 404);
     const link = SITE ? `${SITE}/stages/${s.id}` : undefined;
     const name = (l: Lang) => `${s.season.title} · ${(l === 'en' && s.title_en) || s.title_ru}${s.track ? ` · ${s.track}` : ''}`;
+    const activeDay = s.qualifying_day === 2 ? 2 : 1;
+    const qualDay = s.qual_day2_at ? (type === 'checkin_open' || type === 'groups_ready' ? (day === 2 ? 2 : 1) : activeDay) : 1;
+    const dayAt = qualDay === 2 ? s.qual_day2_at : s.starts_at;
+    const qualLabel = (l: Lang, dayNo: number) => `${T[l].quals} · ${T[l].day} ${dayNo}`;
+    const qualLine = (l: Lang) => s.qual_day2_at ? `\n${qualLabel(l, qualDay)}: ${date(dayAt, l)}` : '';
 
-    if (type === 'registration') {
+    if (type === 'registration' || type === 'schedule') {
       build = (l) => ({
-        title: T[l].regTitle,
-        description: `**${name(l)}**\n${T[l].day1}: ${date(s.starts_at, l)}${s.battles_at ? `\n${T[l].day2}: ${date(s.battles_at, l)}` : ''}\n\n${T[l].regWhere}${SITE ? `: ${SITE}/me` : '.'}`,
+        title: type === 'schedule' ? T[l].scheduleTitle : T[l].regTitle,
+        description: [
+          `**${name(l)}**`,
+          `${s.qual_day2_at ? qualLabel(l, 1) : T[l].day1}: ${date(s.starts_at, l)}`,
+          ...(s.qual_day2_at ? [`${qualLabel(l, 2)}: ${date(s.qual_day2_at, l)}`] : []),
+          ...(s.battles_at ? [`${s.qual_day2_at ? T[l].pairs : T[l].day2}: ${date(s.battles_at, l)}`] : []),
+          '',
+          s.qual_day2_at ? T[l].chooseDay : T[l].regWhere,
+          ...(SITE ? [`${SITE}/me`] : []),
+        ].join('\n'),
         color: TIFFANY,
         url: link,
       });
@@ -198,24 +226,28 @@ Deno.serve(async (req) => {
       const tw = twitchName(s.twitch_channel ?? (await db.from('app_settings').select('twitch_channel').eq('id', 1).single()).data?.twitch_channel);
       const qual = type === 'stage_start';
       build = (l) => ({
-        title: qual ? T[l].liveTitle : T[l].battlesTitle,
-        description: `**${name(l)}**\n${qual ? T[l].liveText : T[l].battlesText}${tw ? `\n\n📺 https://twitch.tv/${tw}` : ''}${link ? `\n🏁 ${qual ? T[l].table : T[l].bracket}: ${link}` : ''}`,
+        title: qual ? (s.qual_day2_at ? `🔴 LIVE — ${qualLabel(l, qualDay)}` : T[l].liveTitle) : T[l].battlesTitle,
+        description: `**${name(l)}**${qual ? qualLine(l) : ''}\n${qual ? T[l].liveText : T[l].battlesText}${tw ? `\n\n📺 https://twitch.tv/${tw}` : ''}${link ? `\n🏁 ${qual ? T[l].table : T[l].bracket}: ${link}` : ''}`,
         color: RED,
         url: link,
       });
     } else if (type === 'checkin_open') {
       build = (l) => ({
         title: T[l].checkinTitle,
-        description: `**${name(l)}**\n${T[l].start}: ${date(s.starts_at, l)}\n\n${T[l].checkinText}${SITE ? `\n${SITE}` : ''}`,
+        description: `**${name(l)}**\n${s.qual_day2_at ? qualLabel(l, qualDay) : T[l].start}: ${date(dayAt, l)}\n\n${T[l].checkinText}${SITE ? `\n${SITE}` : ''}`,
         color: AMBER,
         url: SITE || undefined,
       });
     } else if (type === 'groups_ready') {
-      build = (l) => ({ title: T[l].readyTitle, description: `**${name(l)}**\n\n${T[l].readyText}${link ? `\n${link}` : ''}`, color: TIFFANY, url: link });
+      build = (l) => ({ title: T[l].readyTitle, description: `**${name(l)}**${qualLine(l)}\n\n${T[l].readyText}${link ? `\n${link}` : ''}`, color: TIFFANY, url: link });
     } else if (type === 'groups') {
       // группа на трассе = первая по очереди, где кто-то ещё не проехал обе зачётные; следующая — за ней
+      if (!testRun && s.qual_day2_at && s.qual_day1_done && activeDay === 1) return json({ skipped: 'перерыв между днями' });
+      const meta = qualDay === 2 ? s.group_meta_day2 : s.group_meta;
+      const regQuery = db.from('registrations').select('profile_id, group_no, queue_order, pilot:profiles(nickname, start_number)').eq('stage_id', id).eq('status', 'registered');
+      if (s.qual_day2_at) regQuery.eq('qual_day', qualDay);
       const [{ data: regs }, { data: runs }] = await Promise.all([
-        db.from('registrations').select('profile_id, group_no, queue_order, pilot:profiles(nickname, start_number)').eq('stage_id', id).eq('status', 'registered').order('queue_order').order('created_at'),
+        regQuery.order('queue_order').order('created_at'),
         db.from('qual_runs').select('profile_id, attempt').eq('stage_id', id).in('attempt', [1, 2]),
       ]);
       const all = (regs ?? []) as unknown as { profile_id: string; group_no: number | null; pilot: { nickname: string; start_number: number | null } | null }[];
@@ -237,13 +269,13 @@ Deno.serve(async (req) => {
         return (names.length > 30 ? [...names.slice(0, 30), `… +${names.length - 30}`] : names).join(' · ').slice(0, 1000) || '—';
       };
       build = (l) => ({
-        title: `🏁 ${groupLabel(now, s.group_meta, l)} — ${T[l].onTrack}`,
-        description: `**${name(l)}**`,
+        title: `🏁 ${groupLabel(now, meta, l)} — ${T[l].onTrack}`,
+        description: `**${name(l)}**${qualLine(l)}`,
         color: RED,
         url: link,
         fields: [
-          { name: `${T[l].now}: ${groupLabel(now, s.group_meta, l)}`, value: list(now) },
-          next ? { name: `${T[l].next}: ${groupLabel(next, s.group_meta, l)}`, value: list(next) } : { name: T[l].next, value: T[l].last },
+          { name: `${T[l].now}: ${groupLabel(now, meta, l)}`, value: list(now) },
+          next ? { name: `${T[l].next}: ${groupLabel(next, meta, l)}`, value: list(next) } : { name: T[l].next, value: T[l].last },
         ],
       });
     } else if (type === 'results') {

@@ -51,7 +51,8 @@ const RESULT_LABEL: Record<string, string> = { normal: '', tech_loss: 'техп�
           @if (byes() > 0) { , {{ byes() }} лидер(ов) квалификации пройдут первый раунд без соперника }.
         </p>
         @if (!qualDone()) { <p class="warn">Не все пилоты завершили квалификацию.</p> }
-        <button class="btn btn-primary big" (click)="build()" [disabled]="busy() || standings().length < 2">Построить сетку и начать парные заезды</button>
+        @if (split() && !canBuild()) { <p class="warn">Завершите оба дня квалификации на странице этапа.</p> }
+        <button class="btn btn-primary big" (click)="build()" [disabled]="busy() || standings().length < 2 || !canBuild()">Построить сетку и начать парные заезды</button>
       </section>
     } @else {
       <div class="layout">
@@ -247,6 +248,8 @@ export class AdminBattles implements OnInit, OnDestroy {
   readonly bracketSetting = input<'auto' | '32' | '16' | '8'>('auto');
   readonly judges = input<Record<Crit, string>>({ angle: '', style: '', line: '' });
   readonly qualDone = input(true);
+  readonly split = input(false);
+  readonly canBuild = input(true);
   /** этап перешёл в «Парные заезды» */
   readonly started = output<void>();
 
@@ -358,6 +361,7 @@ export class AdminBattles implements OnInit, OnDestroy {
 
   /** Построить сетку из итогов квалификации: первый раунд + пустые следующие, баи сразу продвигаются */
   async build() {
+    if (!this.canBuild() || this.busy()) return;
     const size = this.size();
     const stageId = this.stageId();
     const now = new Date().toISOString();
@@ -373,10 +377,16 @@ export class AdminBattles implements OnInit, OnDestroy {
       decided_at: r.done ? now : null,
     }));
     this.busy.set(true);
-    const ins = await supabase.from('battles').insert(rows);
-    const st = ins.error ? ins : await supabase.from('stages').update({ status: 'battles' }).eq('id', stageId);
+    let error;
+    if (this.split()) {
+      ({ error } = await supabase.rpc('start_split_battles', { p_stage: stageId, p_rows: rows }));
+    } else {
+      const insert = await supabase.from('battles').insert(rows);
+      ({ error } = insert.error ? insert : await supabase.from('stages').update({ status: 'battles' }).eq('id', stageId));
+    }
     this.busy.set(false);
-    if (st.error) return this.note(st.error.message, false);
+    if (error) return this.note(error.message, false);
+    if (this.split()) notify('battles_start', stageId);
     this.started.emit();
     await this.load();
     this.note(`Сетка Top ${size} построена`, true);

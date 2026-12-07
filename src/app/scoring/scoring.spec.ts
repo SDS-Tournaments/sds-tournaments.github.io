@@ -44,6 +44,15 @@ describe('квалификация', () => {
   it('без зачётных попыток пилот не классифицирован', () => {
     expect(qualStandings([{ id: 'a', queueOrder: 1, runs: runs(50) }])).toEqual([]);
   });
+
+  it('сводит оба дня в общий зачёт и использует хронологию при равных попытках', () => {
+    const standings = qualStandings([
+      { id: 'day-one', qualDay: 1, queueOrder: 35, runs: runs(0, 80, 72) },
+      { id: 'day-two-tied', qualDay: 2, queueOrder: 1, runs: runs(0, 72, 80) },
+      { id: 'day-two-best', qualDay: 2, queueOrder: 20, runs: runs(0, 78, 80) },
+    ]);
+    expect(standings.map((row) => row.id)).toEqual(['day-two-best', 'day-one', 'day-two-tied']);
+  });
 });
 
 describe('группы', () => {

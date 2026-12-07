@@ -16,11 +16,11 @@ export const STAGE_STATUS: Record<string, string> = {
 
 export const STAGE_FLOW = ['draft', 'registration', 'qualifying', 'qual_done', 'battles', 'finished'] as const;
 
-/** день 2 (парные) по умолчанию — через сутки после квалификации */
-export function plusDay(local: string): string {
+/** Сдвиг календарной даты в местном времени. */
+export function plusDay(local: string, days = 1): string {
   if (!local) return '';
   const d = new Date(local);
-  d.setDate(d.getDate() + 1);
+  d.setDate(d.getDate() + days);
   return toLocalInput(d.toISOString());
 }
 

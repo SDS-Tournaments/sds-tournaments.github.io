@@ -6,8 +6,9 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
 import { Loader } from '../components/loader';
 import { publicSeasons, Season } from '../data/standings';
+import { QualificationSchedule, qualificationStatusKey } from '../qualification';
 
-interface StageRow {
+interface StageRow extends QualificationSchedule {
   id: number;
   ord: number;
   title_ru: string;
@@ -15,6 +16,7 @@ interface StageRow {
   track: string | null;
   starts_at: string | null;
   battles_at: string | null;
+  qual_day2_at: string | null;
   status: string;
   reg_closed: boolean;
   off_air: boolean;
@@ -47,18 +49,20 @@ interface StageRow {
       <div class="grid page-in">
         @for (s of stages(); track s.id) {
           <!-- билет этапа: сверху статус, название и дни; по линии отрыва — корешок с номером этапа -->
-          <a class="tk-wrap" [class]="s.status" [class.torn]="tearing() === s.id" [attr.href]="'/stages/' + s.id" (click)="tear($event, s.id)">
+          @let paused = s.off_air && (s.status === 'qualifying' || s.status === 'battles');
+          <a class="tk-wrap" [class]="paused ? '' : s.status" [class.torn]="tearing() === s.id" [attr.href]="'/stages/' + s.id" (click)="tear($event, s.id)">
               <div class="main">
-                <span class="badge" [class]="'st-' + s.status">
-                  @if (s.status === 'qualifying' || s.status === 'battles' || s.status === 'registration') { <i class="pip"></i> }
+                <span class="badge" [class]="'st-' + (paused ? 'off-air' : s.status)">
+                  @if ((!s.off_air && (s.status === 'qualifying' || s.status === 'battles')) || s.status === 'registration') { <i class="pip"></i> }
                   @if (s.status === 'finished') { ✓ }
-                  {{ 'stage.status.' + s.status | transloco }}
+                  {{ statusKey(s) | transloco }}
                 </span>
                 <h2>{{ title(s) }}</h2>
                 <p class="subtle track">{{ s.track ?? '' }}</p>
                 @if (s.starts_at) {
                   <div class="days mono">
-                    <span><small>{{ 'stage.qualShort' | transloco }}</small>{{ s.starts_at | date: 'dd.MM · HH:mm' }}</span>
+                    <span><small>{{ (s.qual_day2_at ? 'stage.qualDayOne' : 'stage.qualShort') | transloco }}</small>{{ s.starts_at | date: 'dd.MM · HH:mm' }}</span>
+                    @if (s.qual_day2_at) { <span><small>{{ 'stage.qualDayTwo' | transloco }}</small>{{ s.qual_day2_at | date: 'dd.MM · HH:mm' }}</span> }
                     @if (s.battles_at) { <span><small>{{ 'stage.battlesShort' | transloco }}</small>{{ s.battles_at | date: 'dd.MM · HH:mm' }}</span> }
                   </div>
                 } @else {
@@ -237,6 +241,7 @@ interface StageRow {
   `,
 })
 export class Stages implements OnInit {
+  protected readonly statusKey = qualificationStatusKey;
   protected readonly seasons = signal<Season[]>([]);
   protected readonly season = signal<Season | null>(null);
   protected readonly stages = signal<StageRow[]>([]);
@@ -266,7 +271,7 @@ export class Stages implements OnInit {
   async pick(id: number) {
     this.loading.set(true);
     this.season.set(this.seasons().find((s) => s.id === id) ?? null);
-    const { data } = await supabase.from('stages').select('id, ord, title_ru, title_en, track, starts_at, battles_at, status, reg_closed, off_air').eq('season_id', id).order('ord');
+    const { data } = await supabase.from('stages').select('id, ord, title_ru, title_en, track, starts_at, battles_at, qual_day2_at, qualifying_day, qual_day1_done, status, reg_closed, off_air').eq('season_id', id).order('ord');
     const ids = (data ?? []).map((s) => s.id);
     const { data: w } = ids.length
       ? await supabase.from('stage_results').select('stage_id, pilot:profiles(nickname)').in('stage_id', ids).eq('stage_place', 1)

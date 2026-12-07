@@ -90,20 +90,27 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
       <h2 class="title">{{ s }}</h2>
       <!-- этап в два дня: квалификация и парные -->
       @if (startsAt()) {
-        <div class="days" [class.one]="!battlesAt()">
-          <div class="day" [class.past]="between()">
-            <span class="dl">{{ 'home.next.day1' | transloco }}@if (between()) { ✓ }</span>
+        <div class="days" [class.one]="!battlesAt()" [class.three]="!!qualDayTwoAt()">
+          <div class="day" [class.past]="between() || dayOneDone()">
+            <span class="dl">{{ (qualDayTwoAt() ? 'stage.qualDayOne' : 'home.next.day1') | transloco }}@if (between() || dayOneDone()) { ✓ }</span>
             <span class="dv mono"><b>{{ startsAt() | date: 'dd.MM' }}</b> {{ startsAt() | date: 'HH:mm' }}</span>
           </div>
+          @if (qualDayTwoAt(); as d) {
+            <div class="day" [class.past]="between()">
+              <span class="dl">{{ 'stage.qualDayTwo' | transloco }}@if (between()) { ✓ }</span>
+              <span class="dv mono"><b>{{ d | date: 'dd.MM' }}</b> {{ d | date: 'HH:mm' }}</span>
+            </div>
+          }
           @if (battlesAt(); as b) {
             <div class="day">
-              <span class="dl">{{ 'home.next.day2' | transloco }}</span>
+              <span class="dl">{{ (qualDayTwoAt() ? 'stage.battlesShort' : 'home.next.day2') | transloco }}</span>
               <span class="dv mono"><b>{{ b | date: 'dd.MM' }}</b> {{ b | date: 'HH:mm' }}</span>
             </div>
           }
         </div>
       }
       @if (between()) { <p class="eyebrow wait">{{ 'home.next.untilBattles' | transloco }}</p> }
+      @else if (waitingForDayTwo()) { <p class="eyebrow wait">{{ 'home.next.untilQualTwo' | transloco }}</p> }
 
       @if (!live() && target()) {
         <div class="timer mono" role="timer">
@@ -124,7 +131,11 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
         <a href="#live" class="btn btn-primary">{{ 'home.next.watch' | transloco }}</a>
       } @else if (status() === 'registration') {
         @if (regClosed()) {
-          <button class="btn btn-secondary" disabled>🔒 {{ 'home.next.regClosed' | transloco }}</button>
+          @if (qualDayTwoAt()) {
+            <a routerLink="/me" class="btn btn-primary">{{ 'signup.qualChoose' | transloco }}</a>
+          } @else {
+            <button class="btn btn-secondary" disabled>🔒 {{ 'home.next.regClosed' | transloco }}</button>
+          }
         } @else {
           <a routerLink="/me" class="btn btn-primary">{{ 'home.next.cta' | transloco }}</a>
         }
@@ -205,6 +216,7 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     /* расписание этапа: две плитки «День 1 / День 2» */
     .days { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: -6px; }
     .days.one { grid-template-columns: 1fr; }
+    .days.three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); }
     .day { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--surface-1); }
     .dl { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--primary); }
     .dv { font-size: 13px; color: var(--ink-muted); }
@@ -471,8 +483,11 @@ export class NextStage {
   stage = input<string | null>(null);
   startsAt = input<Date | null>(null);
   battlesAt = input<Date | null>(null);
+  qualDayTwoAt = input<Date | null>(null);
+  dayOneDone = input(false);
+  activeQualDay = input(1);
   /** до чего считаем: квала уже прошла — до парных */
-  protected readonly target = computed(() => (this.between() ? this.battlesAt() : this.startsAt()));
+  protected readonly target = computed(() => this.between() ? this.battlesAt() : this.dayOneDone() ? this.qualDayTwoAt() : this.startsAt());
   registered = input(0);
   status = input<string>('registration');
   /** регистрация закрыта, этап ещё не начался */
@@ -482,6 +497,7 @@ export class NextStage {
   protected readonly live = computed(() => (this.status() === 'qualifying' || this.status() === 'battles') && !this.offAir());
   /** между днями: квала завершена или парные ещё не в эфире — отсчёт до парных */
   protected readonly between = computed(() => this.status() === 'qual_done' || (this.offAir() && this.status() === 'battles'));
+  protected readonly waitingForDayTwo = computed(() => !!this.qualDayTwoAt() && this.dayOneDone() && this.activeQualDay() === 1);
   /** хайп только пока идёт регистрация */
   protected readonly hypeOn = computed(() => !!this.stage() && this.status() === 'registration');
   protected readonly hy = computed(() => hype(this.registered()));

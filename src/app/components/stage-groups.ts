@@ -4,22 +4,39 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { supabase } from '../auth';
 import { GroupMeta, groupLabel } from '../groups';
 import { litePoll, SLOW_POLL_MS } from '../lite';
+import { betweenQualificationDays, onQualificationDay, QualificationDay, QualificationGroups, qualificationGroupMeta, QualificationSchedule } from '../qualification';
 
 interface Reg {
   profile_id: string;
+  qual_day?: number | null;
   group_no: number | null;
   queue_order: number | null;
   profile: { nickname: string; start_number: number | null } | null;
 }
 type State = 'done' | 'now' | 'next' | 'wait';
+export interface StageGroupSchedule extends QualificationSchedule, QualificationGroups {
+  status: string;
+  off_air: boolean;
+}
 
 // Группы квалификации для зрителей и пилотов: кто в какой группе, какая едет, какая готовится (страница этапа и эфир на главной)
 @Component({
   selector: 'app-stage-groups',
   imports: [TranslocoPipe],
   template: `
-    @if (groups().length) {
+    @if (groups().length || schedule()?.qual_day2_at) {
       <h2 class="h2">{{ 'groups.title' | transloco }}</h2>
+      @if (schedule()?.qual_day2_at) {
+        <div class="days" role="group" [attr.aria-label]="'groups.title' | transloco">
+          @for (d of days; track d) {
+            <button type="button" class="btn" [class.btn-primary]="day() === d" [class.btn-secondary]="day() !== d"
+              [attr.aria-pressed]="day() === d" (click)="chosenDay.set(d)">
+              {{ (d === 1 ? 'stage.qualDayOne' : 'stage.qualDayTwo') | transloco }}
+            </button>
+          }
+        </div>
+        @if (!groups().length) { <p class="subtle">{{ 'groups.pending' | transloco }}</p> }
+      }
       <div class="grid">
         @for (g of groups(); track g.no) {
           <section class="g card" [class]="g.state" [class.buf]="g.buffer">
@@ -53,6 +70,7 @@ type State = 'done' | 'now' | 'next' | 'wait';
   styles: `
     :host { display: block; }
     .h2 { font-size: 22px; margin: 0 0 16px; }
+    .days { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); align-items: start; }
     .g { padding: 14px; display: grid; gap: 10px; transition: opacity var(--base); }
     header { display: flex; align-items: center; gap: 8px; }
@@ -90,13 +108,21 @@ export class StageGroups implements OnInit {
   /** витрина (UI kit): вымышленные группы без базы — до старта или по ходу квалы */
   readonly demo = input<'before' | 'live' | null>(null);
   /** данные из блока эфира (там они уже есть и обновляются) — свой запрос и подписка не нужны */
-  readonly data = input<{ regs: Reg[]; runs: { profile_id: string; attempt: number }[]; meta: GroupMeta[] } | null>(null);
+  readonly data = input<{ regs: Reg[]; runs: { profile_id: string; attempt: number }[]; stage: StageGroupSchedule | null; meta?: GroupMeta[] } | null>(null);
+  private readonly ownStage = signal<StageGroupSchedule | null>(null);
   private readonly ownRegs = signal<Reg[]>([]);
   private readonly ownRuns = signal<{ profile_id: string; attempt: number }[]>([]);
   private readonly ownMeta = signal<GroupMeta[]>([]);
-  private readonly regs = computed(() => this.data()?.regs ?? this.ownRegs());
+  protected readonly schedule = computed(() => this.data()?.stage ?? this.ownStage());
+  protected readonly days = [1, 2] as const;
+  protected readonly chosenDay = signal<QualificationDay | null>(null);
+  protected readonly day = computed<QualificationDay>(() => this.chosenDay() ??
+    (this.schedule()?.qualifying_day === 2 || betweenQualificationDays(this.schedule()) ? 2 : 1));
+  private readonly regs = computed(() => (this.data()?.regs ?? this.ownRegs()).filter((r) =>
+    onQualificationDay(r, !!this.schedule()?.qual_day2_at, this.day())));
   private readonly runs = computed(() => this.data()?.runs ?? this.ownRuns());
-  private readonly meta = computed(() => this.data()?.meta ?? this.ownMeta());
+  private readonly meta = computed(() => this.schedule()
+    ? qualificationGroupMeta(this.schedule(), this.day()) : this.data()?.meta ?? this.ownMeta());
   private readonly t = inject(TranslocoService);
   /** «Группа» / «Буфер» на языке сайта — подписка, а не translate(): словарь грузится асинхронно, иначе на миг (или навсегда) видны ключи */
   private readonly words = toSignal(this.t.selectTranslate(['groups.group', 'groups.buffer']), { initialValue: ['', ''] });
@@ -110,7 +136,11 @@ export class StageGroups implements OnInit {
   });
   private readonly queue = computed(() => this.regs().filter((r) => r.group_no).sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)));
   /** на трассе — первый в очереди, кто ещё не проехал (как у судей) */
-  private readonly started = computed(() => this.status() === 'qualifying' || this.runs().length > 0);
+  private readonly started = computed(() => {
+    const stage = this.schedule();
+    if (!stage?.qual_day2_at) return this.status() === 'qualifying' || this.runs().length > 0;
+    return stage.status === 'qualifying' && !stage.off_air && stage.qualifying_day === this.day();
+  });
   protected readonly onTrack = computed(() => (this.started() ? (this.queue().find((r) => !this.done().has(r.profile_id))?.profile_id ?? null) : null));
   protected readonly groups = computed(() => {
     const [group, buffer] = this.words() as string[];
@@ -146,12 +176,12 @@ export class StageGroups implements OnInit {
   private async load() {
     const id = this.stageId();
     const [regs, runs, st] = await Promise.all([
-      supabase.from('registrations').select('profile_id, group_no, queue_order, profile:profiles(nickname, start_number)').eq('stage_id', id).eq('status', 'registered'),
+      supabase.from('registrations').select('profile_id, qual_day, group_no, queue_order, profile:profiles(nickname, start_number)').eq('stage_id', id).eq('status', 'registered'),
       supabase.from('qual_runs').select('profile_id, attempt').eq('stage_id', id),
-      supabase.from('stages').select('group_meta').eq('id', id).single(),
+      supabase.from('stages').select('starts_at, qual_day2_at, qual_day1_done, qualifying_day, group_meta, group_meta_day2, status, off_air').eq('id', id).single(),
     ]);
     this.ownRegs.set((regs.data ?? []) as unknown as Reg[]);
     this.ownRuns.set(runs.data ?? []);
-    this.ownMeta.set((st.data?.group_meta ?? []) as GroupMeta[]);
+    if (st.data) this.ownStage.set(st.data);
   }
 }

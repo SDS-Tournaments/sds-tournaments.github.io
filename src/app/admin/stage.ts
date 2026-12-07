@@ -8,6 +8,7 @@ import { compressImage } from '../image';
 import { AdminParticipants } from './participants';
 import { AdminStageResults } from './stage-results';
 import { AdminStageRuns } from './stage-runs';
+import { betweenQualificationDays, daysUntilBattles } from '../qualification';
 
 type Crit = 'angle' | 'style' | 'line';
 interface Stage {
@@ -21,6 +22,9 @@ interface Stage {
   track: string | null;
   starts_at: string | null;
   battles_at: string | null;
+  qual_day2_at: string | null;
+  qualifying_day: number;
+  qual_day1_done: boolean;
   status: (typeof STAGE_FLOW)[number];
   /** регистрация закрыта, статус тот же (0028): записаться нельзя, сняться можно */
   reg_closed: boolean;
@@ -77,13 +81,26 @@ const CRITS: { key: Crit; label: string }[] = [
       <ol class="flow">
         @for (k of flow; track k; let i = $index) {
           <li [class.done]="i < flowIndex()" [class.now]="i === flowIndex()">
-            <button type="button" (click)="setStatus(k)" [disabled]="busy() || i === flowIndex()">
+            <button type="button" (click)="setStatus(k)" [disabled]="busy() || i === flowIndex() || blockedStatus(k)">
               <span class="dot mono">{{ i + 1 }}</span>{{ stageStatus[k] }}
             </button>
           </li>
         }
       </ol>
-      @if (st.status === 'qualifying' || st.status === 'battles') {
+      @if (st.status === 'qualifying' && st.qual_day2_at) {
+        <p class="reg">
+          @if (waitingForDayTwo()) {
+            <b>Первый день завершён</b>
+            <button type="button" class="btn btn-primary" (click)="changeQualificationDay(true)" [disabled]="busy()">Начать второй день</button>
+          } @else {
+            <b>Квалификация · День {{ st.qualifying_day }}</b>
+            @if (st.qualifying_day === 1) {
+              <button type="button" class="btn btn-secondary" (click)="changeQualificationDay(false)" [disabled]="busy()">Завершить первый день</button>
+            }
+          }
+        </p>
+      }
+      @if ((st.status === 'qualifying' && !waitingForDayTwo()) || st.status === 'battles') {
         <p class="reg">
           Трансляция: <b [class.off]="st.off_air">{{ st.off_air ? 'не в эфире — на сайте без LIVE' : 'в эфире — на сайте LIVE' }}</b>
           <button type="button" class="btn btn-secondary" (click)="toggleAir()" [disabled]="busy()">{{ st.off_air ? '▶ В эфир' : '⏸ Снять с эфира' }}</button>
@@ -93,6 +110,9 @@ const CRITS: { key: Crit; label: string }[] = [
         <p class="reg">
           Запись пилотов: <b [class.off]="st.reg_closed">{{ st.reg_closed ? 'закрыта' : 'открыта' }}</b>
           <button type="button" class="btn btn-secondary" (click)="toggleReg()" [disabled]="busy()">{{ st.reg_closed ? '🔓 Открыть снова' : '🔒 Закрыть регистрацию' }}</button>
+          @if (st.qual_day2_at) {
+            <button type="button" class="btn btn-ghost" (click)="announceSchedule()" [disabled]="busy()">Сообщить расписание в Discord</button>
+          }
         </p>
       }
 
@@ -103,9 +123,16 @@ const CRITS: { key: Crit; label: string }[] = [
             <label class="field"><span class="lbl">Название (RU)</span><input class="input" name="tru" [(ngModel)]="st.title_ru" required /></label>
             <label class="field"><span class="lbl">Название (EN)</span><input class="input" name="ten" [(ngModel)]="st.title_en" /></label>
             <label class="field"><span class="lbl">Трасса</span><input class="input" name="track" [(ngModel)]="st.track" /></label>
-            <label class="field"><span class="lbl">День 1 · Квалификация</span><input class="input mono" type="datetime-local" name="start" [(ngModel)]="startLocal" (ngModelChange)="startChanged($event)" /></label>
-            <label class="field"><span class="lbl">День 2 · Парные заезды (Top 32)</span><input class="input mono" type="datetime-local" name="battles" [(ngModel)]="battlesLocal" /></label>
-            <p class="hint subtle">Обычно парные — на следующий день, подставляется само. Можно перенести на любые выходные.</p>
+            <label class="chk">
+              <input type="checkbox" name="splitQualification" [ngModel]="splitQualification" (ngModelChange)="setSplitQualification($event)" [disabled]="st.status !== 'draft' && st.status !== 'registration'" />
+              <span>Два дня квалификации</span>
+            </label>
+            <label class="field"><span class="lbl">Квалификация · Первый день</span><input class="input mono" type="datetime-local" name="start" [(ngModel)]="startLocal" (ngModelChange)="startChanged($event)" [required]="splitQualification" /></label>
+            @if (splitQualification) {
+              <label class="field"><span class="lbl">Квалификация · Второй день</span><input class="input mono" type="datetime-local" name="qualDayTwo" [(ngModel)]="qualDayTwoLocal" required /></label>
+            }
+            <label class="field"><span class="lbl">Парные заезды (Top 32)</span><input class="input mono" type="datetime-local" name="battles" [(ngModel)]="battlesLocal" [required]="splitQualification" /></label>
+            <p class="hint subtle">{{ splitQualification ? 'По умолчанию квалификация в субботу и воскресенье, Top 32 в следующую субботу. Все даты можно изменить.' : 'Для одного дня квалификации парные по умолчанию на следующий день.' }}</p>
             <label class="field"><span class="lbl">Порядковый номер</span><input class="input mono" type="number" min="1" name="ord" [(ngModel)]="st.ord" /></label>
             <label class="field"><span class="lbl">Twitch-канал</span><input class="input" name="tw" placeholder="sad_drift_series" [(ngModel)]="st.twitch_channel" /></label>
           </div>
@@ -235,10 +262,10 @@ const CRITS: { key: Crit; label: string }[] = [
         <app-admin-stage-results class="participants" [stageId]="st.id" />
       }
       @if (flowIndex() >= 2) {
-        <app-admin-stage-runs class="participants" [stageId]="st.id" />
+        <app-admin-stage-runs class="participants" [stageId]="st.id" [stage]="st" />
       }
       @if (st.status !== 'draft') {
-        <app-admin-participants class="participants" [stageId]="st.id" />
+        <app-admin-participants class="participants" [stageId]="st.id" [splitSchedule]="!!st.qual_day2_at" [activeDay]="st.qualifying_day" [stageStatus]="st.status" />
       }
     } @else if (msg()) {
       <p class="bad">{{ msg() }}</p>
@@ -320,11 +347,22 @@ export class AdminStage implements OnInit {
   readonly id = input.required<string>();
   protected readonly st = signal<Stage | null>(null);
   protected startLocal = '';
+  protected qualDayTwoLocal = '';
+  protected splitQualification = false;
   protected battlesLocal = '';
-  /** дата парных подстраивается под квалификацию, пока её не меняли вручную (была ровно «+1 день») */
   protected startChanged(v: string) {
-    if (!this.battlesLocal || this.battlesLocal === plusDay(this.lastStart)) this.battlesLocal = plusDay(v);
+    if (!this.qualDayTwoLocal || this.qualDayTwoLocal === plusDay(this.lastStart)) this.qualDayTwoLocal = plusDay(v);
+    if (!this.battlesLocal || this.battlesLocal === this.defaultBattles(this.lastStart)) this.battlesLocal = this.defaultBattles(v);
     this.lastStart = v;
+  }
+  protected setSplitQualification(split: boolean) {
+    const oldDefault = this.defaultBattles(this.startLocal);
+    this.splitQualification = split;
+    if (!this.qualDayTwoLocal) this.qualDayTwoLocal = plusDay(this.startLocal);
+    if (!this.battlesLocal || this.battlesLocal === oldDefault) this.battlesLocal = this.defaultBattles(this.startLocal);
+  }
+  private defaultBattles(start: string) {
+    return plusDay(start, this.splitQualification ? daysUntilBattles(start) : 1);
   }
   private lastStart = '';
   protected readonly busy = signal(false);
@@ -352,19 +390,22 @@ export class AdminStage implements OnInit {
   protected readonly uploading = signal(false);
   protected readonly videoUploading = signal(false);
   protected readonly flowIndex = computed(() => STAGE_FLOW.indexOf(this.st()?.status ?? 'draft'));
+  protected readonly waitingForDayTwo = computed(() => betweenQualificationDays(this.st()));
   private readonly router = inject(Router);
 
   async ngOnInit() {
     const { data, error } = await supabase
       .from('stages')
-      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url')
+      .select('id, season_id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, qual_day2_at, qualifying_day, qual_day1_done, status, reg_closed, off_air, weights, judges, bracket_size, warmup, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url')
       .eq('id', this.id())
       .single();
     if (error) return this.note(error.message, false);
     this.st.set({ ...data, zones: data.zones ?? [] });
     this.startLocal = toLocalInput(data.starts_at);
     this.lastStart = this.startLocal;
-    this.battlesLocal = toLocalInput(data.battles_at) || plusDay(this.startLocal);
+    this.splitQualification = !!data.qual_day2_at || (data.status === 'draft' && !data.starts_at && !data.battles_at);
+    this.qualDayTwoLocal = toLocalInput(data.qual_day2_at) || plusDay(this.startLocal);
+    this.battlesLocal = toLocalInput(data.battles_at) || this.defaultBattles(this.startLocal);
   }
 
   protected tick() {
@@ -374,6 +415,12 @@ export class AdminStage implements OnInit {
   async save() {
     const st = this.st();
     if (!st) return;
+    const starts_at = fromLocalInput(this.startLocal);
+    const battles_at = fromLocalInput(this.battlesLocal);
+    const qual_day2_at = this.splitQualification ? fromLocalInput(this.qualDayTwoLocal) : null;
+    if (this.splitQualification && (!starts_at || !qual_day2_at || !battles_at || starts_at >= qual_day2_at || qual_day2_at >= battles_at)) {
+      return this.note('Укажите по порядку даты двух дней квалификации и парных заездов.', false);
+    }
     this.busy.set(true);
     const nul = (v: string | null) => v?.trim() || null;
     const { error } = await supabase
@@ -385,8 +432,9 @@ export class AdminStage implements OnInit {
         description_ru: nul(st.description_ru),
         description_en: nul(st.description_en),
         track: nul(st.track),
-        starts_at: fromLocalInput(this.startLocal),
-        battles_at: fromLocalInput(this.battlesLocal),
+        starts_at,
+        qual_day2_at,
+        battles_at,
         weights: { angle: +st.weights.angle, style: +st.weights.style, line: +st.weights.line },
         judges: st.judges,
         bracket_size: st.bracket_size,
@@ -403,7 +451,7 @@ export class AdminStage implements OnInit {
       .eq('id', st.id);
     this.busy.set(false);
     if (error) return this.note(error.code === '23505' ? 'Этап с таким номером в сезоне уже есть.' : error.message, false);
-    this.st.set({ ...st });
+    this.st.set({ ...st, starts_at, battles_at, qual_day2_at });
     this.note('Сохранено', true);
   }
 
@@ -476,9 +524,32 @@ export class AdminStage implements OnInit {
     }
   }
 
+  protected blockedStatus(status: Stage['status']) {
+    const st = this.st();
+    return !!st?.qual_day2_at && (
+      (st.qualifying_day !== 2 && STAGE_FLOW.indexOf(status) > STAGE_FLOW.indexOf('qualifying'))
+      || (status === 'battles' && this.flowIndex() < STAGE_FLOW.indexOf('battles'))
+      || (status === 'finished' && st.status !== 'battles')
+    );
+  }
+
+  protected async changeQualificationDay(startDayTwo: boolean) {
+    const st = this.st();
+    if (!st || !confirm(startDayTwo ? 'Начать второй день квалификации и выйти в эфир?' : 'Завершить первый день квалификации и снять этап с эфира? Проверьте очередь и оценки перед завершением.')) return;
+    this.busy.set(true);
+    const change = startDayTwo ? { qualifying_day: 2, off_air: false } : { qual_day1_done: true, off_air: true };
+    const { error } = await supabase.from('stages').update(change).eq('id', st.id);
+    this.busy.set(false);
+    if (error) return this.note(error.message, false);
+    this.st.set({ ...st, ...change });
+    this.note(startDayTwo ? 'Второй день квалификации начался' : 'Первый день квалификации завершён', true);
+    if (startDayTwo) notify('stage_start', st.id, 2).then(() => notify('groups', st.id, 2));
+  }
+
   async setStatus(status: Stage['status']) {
     const st = this.st();
-    if (!st) return;
+    if (!st || this.blockedStatus(status)) return;
+    if (st.qual_day2_at && status === 'qual_done' && !confirm('Завершить квалификацию по сохранённым результатам обоих дней?')) return;
     // Возврат назад — осознанное действие
     if (STAGE_FLOW.indexOf(status) < this.flowIndex() && !confirm(`Вернуть этап в статус «${STAGE_STATUS[status]}»?`)) return;
     this.busy.set(true);
@@ -493,6 +564,18 @@ export class AdminStage implements OnInit {
     // старт квалы, следом — какая группа едет и какая готовится
     if (status === 'qualifying') notify('stage_start', st.id).then(() => notify('groups', st.id));
     if (status === 'battles') notify('battles_start', st.id);
+  }
+
+  protected async announceSchedule() {
+    const st = this.st();
+    if (!st || !confirm('Отправить сохранённое расписание и ссылку на выбор дня в Discord?')) return;
+    this.busy.set(true);
+    const result = await notify('schedule', st.id);
+    this.busy.set(false);
+    if (!result || result.error || !result.data?.sent) {
+      return this.note(result?.data?.skipped ?? result?.error?.message ?? 'Не удалось отправить объявление. Проверьте вебхуки в админке Discord.', false);
+    }
+    this.note('Расписание отправлено в Discord', true);
   }
 
   /** снять с эфира / вернуть: этап идёт, но LIVE на сайте только когда трансляция есть */

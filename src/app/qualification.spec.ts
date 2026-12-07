@@ -1,0 +1,29 @@
+import { betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationGroupMeta } from './qualification';
+
+describe('квалификация в два дня', () => {
+  it('считает места по всем записавшимся с округлением вниз и буфером', () => {
+    expect([100, 101, 102].map(qualificationCapacity)).toEqual([55, 55, 56]);
+  });
+
+  it('ставит парные на следующую субботу после двух дней квалификации', () => {
+    expect(daysUntilBattles('2026-12-12T20:30')).toBe(7);
+    expect(daysUntilBattles('2026-12-11T20:30')).toBe(8);
+  });
+
+  it('отделяет группы двух дней и сохраняет старые очереди без выбранного дня', () => {
+    const unassigned = { qual_day: null };
+    expect(onQualificationDay(unassigned, false, 1)).toBe(true);
+    expect(onQualificationDay(unassigned, true, 1)).toBe(false);
+    expect(onQualificationDay({ qual_day: 2 }, true, 1)).toBe(false);
+    expect(onQualificationDay({ qual_day: 2 }, true, 2)).toBe(true);
+    expect(qualificationGroupMeta({ group_meta: [{ buffer: true }], group_meta_day2: [{ name: 'Day 2' }] }, 2))
+      .toEqual([{ name: 'Day 2' }]);
+  });
+
+  it('показывает перерыв после завершения первого дня до старта второго', () => {
+    const stage = { qual_day2_at: '2026-12-13T17:30:00Z', qualifying_day: 1, qual_day1_done: true };
+    expect(betweenQualificationDays(stage)).toBe(true);
+    expect(betweenQualificationDays({ ...stage, qualifying_day: 2 })).toBe(false);
+    expect(betweenQualificationDays({ ...stage, qual_day2_at: null })).toBe(false);
+  });
+});

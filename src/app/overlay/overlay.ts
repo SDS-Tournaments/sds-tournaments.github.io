@@ -17,6 +17,7 @@ import { mockStage } from './mock';
 import { countsFor, loadPredictionCounts, PredictionCount } from '../predict';
 import { currentDuel, DEFAULT_STATE, LANG_SWAP_FULL_MS, LANG_SWAP_MS, OVERLAY_TEXT, OverlayState, Widget } from './state';
 import { GroupMeta, groupLabel } from '../groups';
+import { betweenQualificationDays, onQualificationDay, QualificationDay, qualificationGroupMeta, QualificationSchedule } from '../qualification';
 
 interface Pilot extends TreePilot {
   avatar_url: string | null;
@@ -25,6 +26,7 @@ interface Pilot extends TreePilot {
 }
 interface Reg {
   profile_id: string;
+  qual_day?: number | null;
   group_no: number | null;
   queue_order: number | null;
 }
@@ -50,7 +52,7 @@ interface PollView {
   correct: string | null;
   guessed: number;
 }
-interface Stage {
+interface Stage extends Partial<QualificationSchedule> {
   id: number;
   ord: number;
   title_ru: string;
@@ -60,6 +62,7 @@ interface Stage {
   weights: { angle: number; style: number; line: number };
   warmup?: boolean;
   group_meta?: GroupMeta[];
+  group_meta_day2?: GroupMeta[];
 }
 
 const ORDER: Round[] = ['r32', 'r16', 'qf', 'sf', 'third', 'final'];
@@ -324,7 +327,7 @@ export class Overlay implements OnInit {
   protected readonly state = signal<OverlayState>(DEFAULT_STATE);
   protected readonly stage = signal<Stage | null>(null);
   protected gl(no: number | null) {
-    return groupLabel(no, this.stage()?.group_meta, { group: this.t().group, buffer: this.t().buffer });
+    return groupLabel(no, qualificationGroupMeta(this.stage(), this.activeDay()), { group: this.t().group, buffer: this.t().buffer });
   }
   private readonly regs = signal<Reg[]>([]);
   private readonly runs = signal<Run[]>([]);
@@ -361,13 +364,21 @@ export class Overlay implements OnInit {
     const s = this.stage();
     if (!s) return '';
     if (s.status === 'battles') return this.duel() ? this.t()[this.duel()!.round] : this.t().battles;
+    if (s.status === 'qualifying' && s.qual_day2_at) {
+      if (betweenQualificationDays(s)) return this.lang() === 'en' ? 'Between qualifying days' : 'Перерыв между днями квалификации';
+      return this.lang() === 'en' ? `Qualifying · Day ${this.activeDay()}` : `Квалификация · День ${this.activeDay()}`;
+    }
     return (this.t() as unknown as Record<string, string>)[s.status] ?? '';
   });
 
-  private readonly queue = computed(() => [...this.regs()].sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)));
+  private readonly activeDay = computed<QualificationDay>(() => this.stage()?.qualifying_day === 2 ? 2 : 1);
+  private readonly queue = computed(() => this.regs()
+    .filter((r) => onQualificationDay(r, !!this.stage()?.qual_day2_at, this.activeDay()))
+    .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)));
   private readonly runsOf = (pid: string) => this.runs().filter((r) => r.profile_id === pid);
   /** На трассе — первый в очереди, кто не проехал обе зачётные (как в пульте судьи) */
-  protected readonly current = computed(() => this.queue().find((r) => this.runsOf(r.profile_id).filter((x) => x.attempt > 0).length < 2) ?? null);
+  protected readonly current = computed(() => betweenQualificationDays(this.stage()) ? null
+    : this.queue().find((r) => this.runsOf(r.profile_id).filter((x) => x.attempt > 0).length < 2) ?? null);
   protected readonly attemptLabel = computed(() => {
     const c = this.current();
     if (!c) return '';
@@ -377,7 +388,7 @@ export class Overlay implements OnInit {
   });
   protected readonly lastRun = computed(() =>
     this.runs()
-      .filter((r) => r.attempt > 0)
+      .filter((r) => r.attempt > 0 && (!this.stage()?.qual_day2_at || this.queue().some((p) => p.profile_id === r.profile_id)))
       .reduce<Run | null>((m, r) => (!m || r.created_at > m.created_at ? r : m), null),
   );
   /** сколько раз пилот уже получал каждую ачивку на прошлых этапах */
@@ -399,7 +410,7 @@ export class Overlay implements OnInit {
     return !this.only && this.state().autoScore && !!r && this.now() - Date.parse(r.created_at) < FLASH_MS;
   });
   private readonly qualAll = computed(() =>
-    qualStandings(this.queue().map((r) => ({ id: r.profile_id, queueOrder: r.queue_order ?? 1e9, runs: this.runsOf(r.profile_id) }))),
+    qualStandings(this.regs().map((r) => ({ id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9, runs: this.runsOf(r.profile_id) }))),
   );
   protected readonly top = computed(() => this.qualAll().slice(0, 10));
 
@@ -753,6 +764,7 @@ export class Overlay implements OnInit {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'battles' }, stage)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'battle_votes' }, () => this.loadVotes())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations' }, stage)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stages' }, stage)
       .subscribe();
     // голоса зрителей — опросом: через Realtime каждый голос был сообщением (сотни в секунду при лимите Free 100/с)
     this.countsPoll = setInterval(() => this.loadCounts(), 3000);
@@ -778,10 +790,10 @@ export class Overlay implements OnInit {
     if (this.state().mock) return this.showMock();
     const id = this.state().stageId;
     if (!id) return this.stage.set(null);
-    const { data: stage } = await supabase.from('stages').select('id, ord, title_ru, title_en, status, season_id, weights, warmup, group_meta').eq('id', id).single();
+    const { data: stage } = await supabase.from('stages').select('id, ord, title_ru, title_en, status, season_id, weights, warmup, starts_at, qual_day2_at, qualifying_day, qual_day1_done, group_meta, group_meta_day2').eq('id', id).single();
     if (!stage) return;
     const [regs, runs, battles, results, teams] = await Promise.all([
-      supabase.from('registrations').select('profile_id, group_no, queue_order, profile:profiles(nickname, start_number, avatar_url, car)').eq('stage_id', id).eq('status', 'registered'),
+      supabase.from('registrations').select('profile_id, qual_day, group_no, queue_order, profile:profiles(nickname, start_number, avatar_url, car)').eq('stage_id', id).eq('status', 'registered'),
       supabase.from('qual_runs').select('profile_id, attempt, angle, style, line, spin, fail, total, created_at').eq('stage_id', id),
       supabase.from('battles').select('id, round, slot, leader_id, chaser_id, winner_id, omt_count, status, result, decided_at, deferred_at').eq('stage_id', id),
       supabase.from('stage_results').select('profile_id, stage_place').eq('stage_id', id).lte('stage_place', 3),

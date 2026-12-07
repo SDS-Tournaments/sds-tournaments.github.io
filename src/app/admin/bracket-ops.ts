@@ -15,13 +15,14 @@ export interface BattleRef {
 /** Места квалификации этапа (как в пульте) — нужны, чтобы определить лидера пары */
 export async function qualPlaces(stageId: number): Promise<Map<string, number>> {
   const [regs, runs] = await Promise.all([
-    supabase.from('registrations').select('profile_id, queue_order').eq('stage_id', stageId).eq('status', 'registered'),
+    supabase.from('registrations').select('profile_id, qual_day, queue_order').eq('stage_id', stageId).eq('status', 'registered'),
     supabase.from('qual_runs').select('profile_id, attempt, total').eq('stage_id', stageId),
   ]);
   const rows = qualStandings(
     (regs.data ?? []).map((r) => ({
       id: r.profile_id,
       queueOrder: r.queue_order ?? 1e9,
+      qualDay: r.qual_day,
       runs: (runs.data ?? []).filter((x) => x.profile_id === r.profile_id),
     })),
   );

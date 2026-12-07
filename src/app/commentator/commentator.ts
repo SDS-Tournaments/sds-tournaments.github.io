@@ -12,8 +12,9 @@ import { STAGE_STATUS } from '../admin/labels';
 import { Chance, duelChances, DuelSide, qualChances, qualTargets } from './chances';
 import { ACH, Dossier, DossierPilot, DossierResult } from './dossier';
 import { GroupMeta, groupLabel } from '../groups';
+import { betweenQualificationDays, onQualificationDay, QualificationDay, qualificationGroupMeta, QualificationSchedule } from '../qualification';
 
-interface Stage {
+interface Stage extends QualificationSchedule {
   id: number;
   title_ru: string;
   status: string;
@@ -22,9 +23,11 @@ interface Stage {
   warmup: boolean;
   bracket_size: 'auto' | '32' | '16' | '8';
   group_meta: GroupMeta[];
+  group_meta_day2: GroupMeta[];
 }
 interface Reg {
   profile_id: string;
+  qual_day: number | null;
   group_no: number | null;
   queue_order: number | null;
   status: string;
@@ -71,7 +74,7 @@ const FAIL_LABEL: Record<Fail, string> = { spin: 'Спин', crash: 'Авари�
           <button role="tab" [class.on]="mode() === 'qual'" [attr.aria-selected]="mode() === 'qual'" (click)="mode.set('qual')">Квалификация</button>
           <button role="tab" [class.on]="mode() === 'battles'" [attr.aria-selected]="mode() === 'battles'" (click)="mode.set('battles')">Парные</button>
         </div>
-        <span class="badge">{{ statusLabel[st.status] }}</span>
+        <span class="badge">{{ statusLabel[st.status] }} @if (st.status === 'qualifying' && st.qual_day2_at) { · День {{ activeDay() }} }</span>
         @if (follow()) { <span class="live"><i></i>следит за трассой</span> }
         @else { <button class="btn btn-secondary" (click)="follow.set(true)">↺ Вернуться к трассе</button> }
       </header>
@@ -328,10 +331,12 @@ export class Commentator implements OnInit, OnDestroy {
   protected readonly roundLabel = ROUND_LABEL;
   protected readonly ach = ACH;
   private channel?: RealtimeChannel;
+  protected readonly activeDay = computed<QualificationDay>(() => this.stage()?.qualifying_day === 2 ? 2 : 1);
+  private readonly registered = computed(() => this.regs().filter((r) => r.status === 'registered'));
 
   protected readonly queue = computed(() =>
-    this.regs()
-      .filter((r) => r.status === 'registered')
+    this.registered()
+      .filter((r) => onQualificationDay(r, !!this.stage()?.qual_day2_at, this.activeDay()))
       .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)),
   );
   private readonly regMap = computed(() => new Map(this.regs().map((r) => [r.profile_id, r])));
@@ -341,17 +346,18 @@ export class Commentator implements OnInit, OnDestroy {
     return m;
   });
   protected readonly standings = computed(() =>
-    qualStandings(this.queue().map((r) => ({ id: r.profile_id, queueOrder: r.queue_order ?? 1e9, runs: this.runMap().get(r.profile_id) ?? [] }))),
+    qualStandings(this.registered().map((r) => ({ id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9, runs: this.runMap().get(r.profile_id) ?? [] }))),
   );
   private readonly qualMap = computed(() => new Map(this.standings().map((s) => [s.id, s])));
   protected readonly cut = computed(() => {
     const st = this.stage();
-    return st ? bracketSize(this.queue().length, st.bracket_size) : 32;
+    return st ? bracketSize(this.registered().length, st.bracket_size) : 32;
   });
   protected readonly doneCount = computed(() => this.queue().filter((r) => this.isDone(r.profile_id)).length);
 
   /** на трассе: выбор судьи (judge_live), иначе первый не проехавший */
   protected readonly onTrack = computed(() => {
+    if (betweenQualificationDays(this.stage())) return null;
     const t = this.target();
     const pid = t?.startsWith('q:') ? t.split(':')[1] : null;
     return (pid && this.queue().find((r) => r.profile_id === pid)) || this.queue().find((r) => !this.isDone(r.profile_id)) || null;
@@ -447,11 +453,10 @@ export class Commentator implements OnInit, OnDestroy {
 
   async ngOnInit() {
     const id = Number(this.id());
-    const { data: st } = await supabase.from('stages').select('id, title_ru, status, season_id, ord, warmup, bracket_size, group_meta').eq('id', id).single();
-    if (!st) return;
-    this.stage.set(st);
-    if (st.status === 'battles' || st.status === 'finished') this.mode.set('battles');
     await this.loadLive();
+    const st = this.stage();
+    if (!st) return;
+    if (st.status === 'battles' || st.status === 'finished') this.mode.set('battles');
     await this.loadPilots(st);
     const live = batched(() => this.loadLive());
     this.channel = supabase
@@ -459,6 +464,7 @@ export class Commentator implements OnInit, OnDestroy {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'qual_runs', filter: `stage_id=eq.${id}` }, live)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'battles', filter: `stage_id=eq.${id}` }, live)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations', filter: `stage_id=eq.${id}` }, live)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stages', filter: `id=eq.${id}` }, live)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'judge_live', filter: `stage_id=eq.${id}` }, () => this.loadTarget())
       .subscribe();
     // голоса зрителей — опросом: через Realtime каждый голос был сообщением (сотни в секунду при лимите Free 100/с)
@@ -474,14 +480,16 @@ export class Commentator implements OnInit, OnDestroy {
   /** то, что меняется во время этапа */
   private async loadLive() {
     const id = Number(this.id());
-    const [regs, runs, battles] = await Promise.all([
+    const [regs, runs, battles, stage] = await Promise.all([
       supabase
         .from('registrations')
-        .select('profile_id, group_no, queue_order, status, profile:profiles(id, steam_id, nickname, start_number, avatar_url, livery_url, car, engine, gearbox, power_hp, bio_ru, bio_en, legacy)')
+        .select('profile_id, qual_day, group_no, queue_order, status, profile:profiles(id, steam_id, nickname, start_number, avatar_url, livery_url, car, engine, gearbox, power_hp, bio_ru, bio_en, legacy)')
         .eq('stage_id', id),
       supabase.from('qual_runs').select('profile_id, attempt, angle, style, line, spin, fail, total').eq('stage_id', id),
       supabase.from('battles').select('id, round, slot, leader_id, chaser_id, winner_id, omt_count, status, result, deferred_at').eq('stage_id', id),
+      supabase.from('stages').select('id, title_ru, status, season_id, ord, warmup, bracket_size, starts_at, qual_day2_at, qual_day1_done, qualifying_day, group_meta, group_meta_day2').eq('id', id).single(),
     ]);
+    if (stage.data) this.stage.set(stage.data);
     this.regs.set((regs.data ?? []) as unknown as Reg[]);
     this.runs.set((runs.data ?? []).map((r) => ({ ...r, total: Number(r.total) })) as Run[]);
     this.battles.set((battles.data ?? []) as Battle[]);
@@ -614,7 +622,7 @@ export class Commentator implements OnInit, OnDestroy {
   }
 
   protected gl(no: number | null) {
-    return groupLabel(no, this.stage()?.group_meta);
+    return groupLabel(no, qualificationGroupMeta(this.stage(), this.activeDay()));
   }
 
   pick(id: string) {

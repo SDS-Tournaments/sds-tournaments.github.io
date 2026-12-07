@@ -21,6 +21,8 @@ interface StageRow {
   title_ru: string;
   track: string | null;
   starts_at: string | null;
+  qual_day2_at: string | null;
+  battles_at: string | null;
   status: string;
 }
 
@@ -95,14 +97,18 @@ const BATTLE_KEYS = [
       </header>
       <div class="table-wrap card flush">
         <table class="table">
-          <thead><tr><th>№</th><th>Название</th><th>Трасса</th><th>Дата</th><th>Статус</th></tr></thead>
+          <thead><tr><th>№</th><th>Название</th><th>Трасса</th><th>Расписание</th><th>Статус</th></tr></thead>
           <tbody>
             @for (st of stages(); track st.id) {
               <tr class="link" [routerLink]="['/admin/stages', st.id]">
                 <td class="mono">{{ st.ord }}</td>
                 <td>{{ st.title_ru }}</td>
                 <td class="muted">{{ st.track ?? '—' }}</td>
-                <td class="mono muted">{{ st.starts_at ? fmt(st.starts_at) : '—' }}</td>
+                <td class="mono muted">
+                  {{ st.starts_at ? fmt(st.starts_at) : '—' }}
+                  @if (st.qual_day2_at) { <div>{{ fmt(st.qual_day2_at) }} · День 2</div> }
+                  @if (st.battles_at) { <div>{{ fmt(st.battles_at) }} · Top 32</div> }
+                </td>
                 <td><span class="badge" [class.off]="st.status === 'draft' || st.status === 'finished'">{{ stageStatus[st.status] }}</span></td>
               </tr>
             } @empty {
@@ -152,7 +158,7 @@ export class AdminSeason implements OnInit {
   async ngOnInit() {
     const [season, stages] = await Promise.all([
       supabase.from('seasons').select('id, number, title, status, team_counted, qual_points, battle_points').eq('id', this.id()).single(),
-      supabase.from('stages').select('id, ord, title_ru, track, starts_at, status').eq('season_id', this.id()).order('ord'),
+      supabase.from('stages').select('id, ord, title_ru, track, starts_at, qual_day2_at, battles_at, status').eq('season_id', this.id()).order('ord'),
     ]);
     if (season.error) return this.note(season.error.message, false);
     this.s.set(season.data);

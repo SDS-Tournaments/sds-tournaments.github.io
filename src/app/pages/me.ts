@@ -102,7 +102,8 @@ import { compressImage } from '../image';
           @if (dcMsg(); as m) { <p class="hint" [class.bad]="!m.ok" [class.ok]="m.ok">{{ m.text }}</p> }
         </form>
         <div class="cols eq">
-          <app-stage-signup id="signup" class="card" [profileId]="me.id" [hasNumber]="!!me.start_number" [hasDiscord]="!!me.discord" [number]="me.start_number" [numberLocked]="numberLocked()" (changed)="loadLock(me.id); loadReg(me.id)" />
+          <app-stage-signup id="signup" class="card" [profileId]="me.id" [hasNumber]="!!me.start_number" [hasDiscord]="!!me.discord"
+            [number]="me.start_number" [numberLocked]="numberLocked()" (changed)="loadLock(me.id); loadReg(me.id)" (daySelection)="daySelection.set($event)" />
           <app-my-team class="card" [profileId]="me.id" />
         </div>
 
@@ -436,6 +437,7 @@ export class Me {
 
   /** запись на этап с открытой регистрацией: registered — записан, open — регистрация идёт, но не записан, closed — нет открытых этапов */
   protected readonly regState = signal<'registered' | 'open' | 'closed' | null>(null);
+  protected readonly daySelection = signal<boolean | null>(null);
   async loadReg(id: string) {
     const [open, mine] = await Promise.all([
       supabase.from('stages').select('id', { count: 'exact', head: true }).eq('status', 'registration').eq('reg_closed', false),
@@ -451,12 +453,14 @@ export class Me {
   /** шаги чек-листа: Steam → номер → Discord → запись */
   protected readonly steps = computed(() => {
     const p = this.auth.profile();
-    const reg = this.regState();
+    const day = this.daySelection();
+    const reg = day === null ? this.regState() : 'registered';
     return [
       { k: 'steam', done: /^\d{17}$/.test(p?.steam_id ?? ''), target: null },
       { k: 'number', done: !!p?.start_number, target: 'num' },
       { k: 'discord', done: !!p?.discord, target: 'discord' },
       { k: reg === 'closed' ? 'stageClosed' : 'stage', done: reg === 'registered', target: reg === 'open' ? 'signup' : null },
+      ...(day === null ? [] : [{ k: 'qualDay', done: day, target: 'signup' }]),
     ];
   });
   protected readonly checkDone = computed(() => this.steps().filter((s) => s.done).length);

@@ -11,6 +11,7 @@ import { StageGroups } from '../components/stage-groups';
 import { qualStandings, Round } from '../scoring/scoring';
 import { pageTitle } from '../title';
 import { litePoll, SLOW_POLL_MS } from '../lite';
+import { qualificationStatusKey } from '../qualification';
 
 interface Stage {
   id: number;
@@ -22,6 +23,9 @@ interface Stage {
   track: string | null;
   starts_at: string | null;
   battles_at?: string | null;
+  qual_day2_at: string | null;
+  qual_day1_done: boolean;
+  qualifying_day: number;
   status: string;
   off_air?: boolean;
   twitch_channel: string | null;
@@ -62,10 +66,14 @@ type Tab = 'results' | 'bracket' | 'qual';
         <p class="eyebrow">{{ s.season?.title }} · {{ 'road.stage' | transloco: { n: s.ord } }}</p>
         <h1 class="display-lg">{{ lang() === 'en' && s.title_en ? s.title_en : s.title_ru }}</h1>
         <p class="meta">
-          <span class="badge" [class]="'st-' + s.status">{{ 'stage.status.' + s.status | transloco }}</span>
+          <span class="badge" [class]="'st-' + (s.off_air && (s.status === 'qualifying' || s.status === 'battles') ? 'off-air' : s.status)">{{ statusKey(s) | transloco }}</span>
           @if (s.track) { <span>{{ s.track }}</span> }
-          @if (s.starts_at) { <span class="mono">{{ 'stage.qualShort' | transloco }} {{ s.starts_at | date: 'dd.MM.yyyy · HH:mm' }}</span> }
+          @if (s.starts_at) { <span class="mono">{{ (s.qual_day2_at ? 'stage.qualDayOne' : 'stage.qualShort') | transloco }} {{ s.starts_at | date: 'dd.MM.yyyy · HH:mm' }}</span> }
+          @if (s.qual_day2_at) { <span class="mono">{{ 'stage.qualDayTwo' | transloco }} {{ s.qual_day2_at | date: 'dd.MM.yyyy · HH:mm' }}</span> }
           @if (s.battles_at) { <span class="mono">{{ 'stage.battlesShort' | transloco }} {{ s.battles_at | date: 'dd.MM.yyyy · HH:mm' }}</span> }
+          @if (s.qual_day2_at && s.status === 'registration') {
+            <a routerLink="/me" class="btn btn-secondary">{{ 'signup.qualChoose' | transloco }}</a>
+          }
         </p>
         @if (description(); as d) { <p class="desc muted">{{ d }}</p> }
 
@@ -285,7 +293,7 @@ export class StagePage implements OnInit {
   protected readonly twitch = signal<string | null>(null);
   protected readonly nextMod = signal<string | null>(null);
   protected readonly pilots = signal(new Map<string, TreePilot>());
-  private readonly regs = signal<{ profile_id: string; queue_order: number | null }[]>([]);
+  private readonly regs = signal<{ profile_id: string; queue_order: number | null; qual_day: number | null }[]>([]);
   private readonly runs = signal<Run[]>([]);
   protected readonly battles = signal<TreeBattle[]>([]);
   protected readonly results = signal<Result[]>([]);
@@ -300,6 +308,7 @@ export class StagePage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly live = computed(() => ['qualifying', 'battles'].includes(this.stage()?.status ?? '') && !this.stage()?.off_air);
+  protected readonly statusKey = qualificationStatusKey;
   protected readonly description = computed(() => {
     const s = this.stage();
     return (this.lang() === 'en' && s?.description_en) || s?.description_ru || null;
@@ -310,7 +319,7 @@ export class StagePage implements OnInit {
     'qual',
   ]);
   protected readonly qual = computed(() =>
-    qualStandings(this.regs().map((r) => ({ id: r.profile_id, queueOrder: r.queue_order ?? 1e9, runs: this.runs().filter((x) => x.profile_id === r.profile_id) }))),
+    qualStandings(this.regs().map((r) => ({ id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9, runs: this.runs().filter((x) => x.profile_id === r.profile_id) }))),
   );
   protected readonly roundLabels = computed(() => {
     this.lang();
@@ -344,7 +353,7 @@ export class StagePage implements OnInit {
   async ngOnInit() {
     const id = Number(this.id());
     const [{ data: s }, settings] = await Promise.all([
-      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url, season:seasons(title)').eq('id', id).maybeSingle(),
+      supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, qual_day2_at, qual_day1_done, qualifying_day, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url, season:seasons(title)').eq('id', id).maybeSingle(),
       supabase.from('app_settings').select('twitch_channel, next_mod_url').single(),
     ]);
     if (!s) return this.missing.set(true);
@@ -357,18 +366,30 @@ export class StagePage implements OnInit {
     // по умолчанию — самое интересное: итоги, иначе сетка, иначе квалификация
     this.tab.set(this.tabs()[0]);
     // таблицы под эфиром — редким опросом, не Realtime: живое — в блоке эфира сверху, а каждая перекачка списков — трафик
-    if (this.live()) this.destroyRef.onDestroy(litePoll(() => Promise.all([this.loadRuns(), this.loadBattles()]), SLOW_POLL_MS));
+    if (s.qual_day2_at && s.status !== 'finished') {
+      this.destroyRef.onDestroy(litePoll(async () => {
+        const { data } = await supabase.from('stages').select('starts_at, battles_at, qual_day2_at, qual_day1_done, qualifying_day, status, off_air')
+          .eq('id', id).single();
+        const current = this.stage();
+        if (!data || !current) return;
+        if (data.status !== current.status || data.qualifying_day !== current.qualifying_day) await this.load();
+        else if (this.live()) await Promise.all([this.loadRuns(), this.loadBattles()]);
+        this.stage.set({ ...current, ...data });
+      }, SLOW_POLL_MS));
+    } else if (this.live()) {
+      this.destroyRef.onDestroy(litePoll(() => Promise.all([this.loadRuns(), this.loadBattles()]), SLOW_POLL_MS));
+    }
   }
 
   private async load() {
     const id = Number(this.id());
     const [regs, runs, battles, results] = await Promise.all([
-      supabase.from('registrations').select('profile_id, queue_order, profile:profiles(nickname, start_number)').eq('stage_id', id).eq('status', 'registered'),
+      supabase.from('registrations').select('profile_id, qual_day, queue_order, profile:profiles(nickname, start_number)').eq('stage_id', id).eq('status', 'registered'),
       supabase.from('qual_runs').select('profile_id, attempt, total, spin, fail').eq('stage_id', id),
       supabase.from('battles').select('id, round, slot, leader_id, chaser_id, winner_id, omt_count, status, result').eq('stage_id', id),
       supabase.from('stage_results').select('profile_id, stage_place, qual_points, battle_points, total, team:teams(name), pilot:profiles(nickname, start_number)').eq('stage_id', id).order('stage_place'),
     ]);
-    const r = (regs.data ?? []) as unknown as { profile_id: string; queue_order: number | null; profile: TreePilot | null }[];
+    const r = (regs.data ?? []) as unknown as { profile_id: string; qual_day: number | null; queue_order: number | null; profile: TreePilot | null }[];
     const res = (results.data ?? []) as unknown as (Result & { pilot: TreePilot | null })[];
     // пилоты из регистраций и итогов (итоги могут остаться после снятия регистрации)
     this.pilots.set(new Map([...res.map((x) => [x.profile_id, x.pilot] as const), ...r.map((x) => [x.profile_id, x.profile] as const)].filter((e): e is [string, TreePilot] => !!e[1])));

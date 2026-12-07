@@ -30,6 +30,7 @@
       "day1": "Day 1 · Qualifying",
       "day2": "Day 2 · Top 32",
       "untilBattles": "Qualifying done · battles in",
+      "untilQualTwo": "Until qualifying day 2",
       "d": "days",
       "h": "hrs",
       "m": "min",
@@ -62,10 +63,12 @@
       "eyebrow": "Format",
       "day1": "Day 1",
       "day2": "Day 2",
+      "qualWeekend": "First weekend",
+      "battleWeekend": "Following Saturday",
       "title": "How a round works",
       "qual": {
         "title": "Qualifying",
-        "text": "Three runs: a warm-up and two scored attempts. Three judges score angle, style and line — up to 100 points."
+        "text": "When qualifying spans two days, drivers choose one. Two attempts count toward a single leaderboard across both days. Judges score angle, style and line for up to 100 points."
       },
       "bracket": {
         "title": "Top 32 bracket",
@@ -133,6 +136,13 @@
     "pilot": "Driver",
     "stamp": "Admitted",
     "count": "signed up: {{n}}",
+    "qualChoose": "Choose your qualifying day",
+    "qualYourDay": "Your qualifying day is day {{day}}",
+    "qualOption": "Day {{day}}",
+    "qualFree": "Spots: {{n}}",
+    "qualFull": "This day is full. Choose the other day.",
+    "qualClosed": "Qualifying day selection is closed.",
+    "qualError": "Could not save your day. Please try again.",
     "in": "You're in",
     "join": "Register",
     "joinShort": "Sign up",
@@ -299,6 +309,8 @@
     "best": "Best",
     "spin": "spin",
     "qualShort": "Qualifying",
+    "qualDayOne": "Qualifying · Day 1",
+    "qualDayTwo": "Qualifying · Day 2",
     "battlesShort": "Top 32",
     "fail": { "spin": "spin", "crash": "crash", "straight": "straightened", "offtrack": "off track" },
     "notFound": "Round not found."
@@ -442,11 +454,14 @@
     "stageHint": "Registration is open — hit “Sign up” on the ticket",
     "stageClosed": "Sign up for the round",
     "stageClosedHint": "Registration is closed for now — we’ll announce it on Discord",
+    "qualDay": "Choose a qualifying day",
+    "qualDayHint": "Pick a day on your round ticket",
     "readyTitle": "All set — you’re in the round.",
     "readyText": "See you on track!"
   },
   "groups": {
     "title": "Qualifying groups",
+    "pending": "Groups for this day have yet to be published.",
     "group": "Group",
     "buffer": "Buffer",
     "now": "Driving",

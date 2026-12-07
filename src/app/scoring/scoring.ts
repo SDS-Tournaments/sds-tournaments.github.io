@@ -17,6 +17,7 @@ export interface QualRun {
 }
 export interface QualEntry {
   id: string;
+  qualDay?: number | null;
   queueOrder: number;
   runs: QualRun[];
 }
@@ -27,16 +28,16 @@ export interface QualRow {
   worst: number;
 }
 
-/** §5.1 Лучшая из попыток 1–2; ничья → выше худшая попытка → раньше в очереди. Без зачётных попыток — не классифицирован. */
+/** §5.1 Ничья по обеим попыткам → раньше по дню и очереди. Без зачётных попыток — не классифицирован. */
 export function qualStandings(entries: QualEntry[]): QualRow[] {
   const rows = entries.flatMap((e) => {
     const scored = e.runs.filter((r) => r.attempt > 0).map((r) => r.total);
     if (!scored.length) return [];
     const best = Math.max(...scored);
     const worst = scored.length > 1 ? Math.min(...scored) : 0;
-    return [{ id: e.id, q: e.queueOrder, best, worst }];
+    return [{ id: e.id, day: e.qualDay ?? 1, q: e.queueOrder, best, worst }];
   });
-  rows.sort((a, b) => b.best - a.best || b.worst - a.worst || a.q - b.q);
+  rows.sort((a, b) => b.best - a.best || b.worst - a.worst || a.day - b.day || a.q - b.q);
   return rows.map((r, i) => ({ id: r.id, place: i + 1, best: r.best, worst: r.worst }));
 }
 

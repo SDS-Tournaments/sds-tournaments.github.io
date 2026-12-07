@@ -67,6 +67,9 @@ import { Home } from './home';
             [stage]="next() ? stageTitle(next()!) : null"
             [startsAt]="next()?.starts_at ? toDate(next()!.starts_at!) : null"
             [battlesAt]="next()?.battles_at ? toDate(next()!.battles_at!) : null"
+            [qualDayTwoAt]="next()?.qual_day2_at ? toDate(next()!.qual_day2_at!) : null"
+            [dayOneDone]="!!next()?.qual_day1_done"
+            [activeQualDay]="next()?.qualifying_day ?? 1"
             [registered]="nextCount()"
             [status]="next()?.status ?? 'registration'"
             [regClosed]="!!next()?.reg_closed"
@@ -207,7 +210,7 @@ import { Home } from './home';
         @for (step of steps; track step; let i = $index) {
           <article class="card step" reveal [style.--i]="i">
             <span class="step-no">0{{ i + 1 }}</span>
-            <span class="day mono">{{ (i === 0 ? 'home.how.day1' : 'home.how.day2') | transloco }}</span>
+            <span class="day mono">{{ (i === 0 ? 'home.how.qualWeekend' : 'home.how.battleWeekend') | transloco }}</span>
             <h3>{{ 'home.how.' + step + '.title' | transloco }}</h3>
             <p class="muted">{{ 'home.how.' + step + '.text' | transloco }}</p>
           </article>

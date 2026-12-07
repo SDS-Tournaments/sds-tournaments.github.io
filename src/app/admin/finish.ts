@@ -13,7 +13,7 @@ export async function finishStage(stageId: number): Promise<string | null> {
   if (e1) return e1.message;
   const [season, regs, runs, battles, members, prevStages, seasonStages] = await Promise.all([
     supabase.from('seasons').select('qual_points, battle_points').eq('id', stage.season_id).single(),
-    supabase.from('registrations').select('profile_id, queue_order, status').eq('stage_id', stageId),
+    supabase.from('registrations').select('profile_id, qual_day, queue_order, status').eq('stage_id', stageId),
     supabase.from('qual_runs').select('profile_id, attempt, total, spin, fail').eq('stage_id', stageId),
     supabase.from('battles').select('round, leader_id, chaser_id, winner_id, result, omt_count').eq('stage_id', stageId),
     supabase.from('team_members').select('profile_id, team_id').eq('season_id', stage.season_id).eq('status', 'approved'),
@@ -30,6 +30,7 @@ export async function finishStage(stageId: number): Promise<string | null> {
     registered.map((r) => ({
       id: r.profile_id,
       queueOrder: r.queue_order ?? 1e9,
+      qualDay: r.qual_day,
       runs: (runs.data ?? []).filter((x) => x.profile_id === r.profile_id),
     })),
   );

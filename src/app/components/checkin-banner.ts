@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { Auth, supabase } from '../auth';
 import { SLOW_POLL_MS } from '../lite';
+import { QualificationDay } from '../qualification';
 
 interface Stage {
   id: number;
@@ -10,6 +11,10 @@ interface Stage {
   title_en: string | null;
   starts_at: string | null;
   checkin_closed: boolean;
+  checkin_closed_day2: boolean;
+  qual_day2_at: string | null;
+  qualifying_day: number;
+  status: string;
 }
 const HOUR = 3_600_000;
 
@@ -51,10 +56,11 @@ export class CheckinBanner {
   private readonly lang = toSignal(this.t.langChanges$, { initialValue: this.t.getActiveLang() });
   private readonly uid = computed(() => this.auth.profile()?.id ?? null);
   /** этап, у которого подтверждение открыто прямо сейчас */
-  protected readonly stage = signal<Stage | null>(null);
+  protected readonly stage = signal<(Stage & { day: QualificationDay; at: string }) | null>(null);
   protected readonly name = computed(() => {
     const s = this.stage();
-    return (this.lang() === 'en' && s?.title_en) || s?.title_ru || '';
+    const title = (this.lang() === 'en' && s?.title_en) || s?.title_ru || '';
+    return s?.qual_day2_at ? `${title} · ${this.t.translate(s.day === 2 ? 'stage.qualDayTwo' : 'stage.qualDayOne')}` : title;
   });
   protected readonly done = signal(false);
   protected readonly busy = signal(false);
@@ -82,21 +88,30 @@ export class CheckinBanner {
     if (document.visibilityState === 'hidden') return this.later(id, poll);
     const { data } = await supabase
       .from('registrations')
-      .select('stage:stages!inner(id, title_ru, title_en, starts_at, status, checkin_closed)')
+      .select('qual_day, stage:stages!inner(id, title_ru, title_en, starts_at, status, checkin_closed, qual_day2_at, qualifying_day, checkin_closed_day2)')
       .eq('profile_id', id)
       .eq('status', 'registered')
-      .eq('stage.status', 'registration');
+      .in('stage.status', ['registration', 'qualifying']);
     if (!data) return this.later(id, poll);
-    const s = (data as unknown as { stage: Stage }[])
-      .map((r) => r.stage)
-      .filter((x) => x.starts_at && !x.checkin_closed)
-      .sort((a, b) => a.starts_at!.localeCompare(b.starts_at!))[0];
-    if (!s) return this.stage.set(null);
-    const wait = Date.parse(s.starts_at!) - HOUR - Date.now();
+    const s = (data as unknown as { qual_day: number | null; stage: Stage }[])
+      .flatMap(({ qual_day, stage }) => {
+        const day: QualificationDay = qual_day === 2 && stage.qual_day2_at ? 2 : 1;
+        if (stage.qual_day2_at && qual_day === null) return [];
+        const at = day === 2 ? stage.qual_day2_at : stage.starts_at;
+        const open = day === 2 ? stage.qualifying_day === 1 && !stage.checkin_closed_day2 : stage.status === 'registration' && !stage.checkin_closed;
+        return at && open ? [{ ...stage, day, at }] : [];
+      })
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
+    if (!s) {
+      this.stage.set(null);
+      if (data.length) this.later(id, poll);
+      return;
+    }
+    const wait = Date.parse(s.at) - HOUR - Date.now();
     if (wait > 0) {
       this.stage.set(null);
       // разброс до минуты: открытые вкладки не приходят в базу в одну секунду
-      return this.later(id, Math.min(wait + Math.random() * 60_000, 6 * HOUR));
+      return this.later(id, Math.min(wait + Math.random() * 60_000, s.qual_day2_at ? poll : 6 * HOUR));
     }
     const { data: mine } = await supabase.from('stage_checkins').select('stage_id').eq('stage_id', s.id).eq('profile_id', id).maybeSingle();
     this.done.set(!!mine);

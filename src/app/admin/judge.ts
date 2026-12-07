@@ -10,6 +10,7 @@ import { STAGE_STATUS } from './labels';
 import { JudgeLive, Seat } from './judge-live';
 import { GroupMeta, groupLabel, restoreSpot } from '../groups';
 import { notify } from '../notify';
+import { betweenQualificationDays, onQualificationDay, QualificationDay, qualificationGroupMeta } from '../qualification';
 
 type Crit = 'angle' | 'style' | 'line';
 interface Stage {
@@ -21,12 +22,18 @@ interface Stage {
   bracket_size: 'auto' | '32' | '16' | '8';
   warmup: boolean;
   group_meta: GroupMeta[];
+  group_meta_day2: GroupMeta[];
+  starts_at: string | null;
+  qual_day2_at: string | null;
+  qualifying_day: number;
+  qual_day1_done: boolean;
 }
 interface Reg {
   profile_id: string;
   group_no: number | null;
   queue_order: number | null;
   status: string;
+  qual_day: number | null;
   profile: { nickname: string; start_number: number | null; avatar_url: string | null; car: string | null } | null;
 }
 interface Run {
@@ -66,7 +73,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
         <a [routerLink]="['/admin/stages', st.id]" class="back">← Этап</a>
         <h1>{{ st.title_ru }}</h1>
         <div class="modes" role="tablist">
-          <button role="tab" [class.on]="mode() === 'qual'" [attr.aria-selected]="mode() === 'qual'" (click)="mode.set('qual')">Квалификация</button>
+          <button role="tab" [class.on]="mode() === 'qual'" [attr.aria-selected]="mode() === 'qual'" (click)="mode.set('qual')">Квалификация @if (st.qual_day2_at) { · День {{ activeDay() }} }</button>
           <button role="tab" [class.on]="mode() === 'battles'" [attr.aria-selected]="mode() === 'battles'" (click)="mode.set('battles')">Парные заезды</button>
         </div>
         <span class="badge" [class.off]="st.status !== 'qualifying' && st.status !== 'battles'">{{ statusLabel[st.status] }}</span>
@@ -100,9 +107,13 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
           [pilots]="pilotInfo()"
           [bracketSetting]="st.bracket_size"
           [judges]="st.judges"
-          [qualDone]="doneCount() === queue().length"
-          (started)="st.status = 'battles'"
+          [qualDone]="allQualified()"
+          [split]="!!st.qual_day2_at"
+          [canBuild]="!st.qual_day2_at || st.status === 'qual_done'"
+          (started)="load()"
         />
+      } @else if (waitingForDayTwo()) {
+        <p class="warn">Первый день завершён. Начните второй день на <a [routerLink]="['/admin/stages', st.id]">странице этапа</a>.</p>
       } @else {
       @if (st.status !== 'qualifying') {
         <p class="warn">Этап не в статусе «Квалификация» — оценки сохранятся, но зрители увидят их только когда этап начнётся.</p>
@@ -388,15 +399,20 @@ export class AdminJudge implements OnInit, OnDestroy {
   protected form: Record<Crit, number | null> = { angle: null, style: null, line: null };
   private readonly formVersion = signal(0);
   private channel?: RealtimeChannel;
+  protected readonly activeDay = computed<QualificationDay>(() => this.stage()?.qualifying_day === 2 ? 2 : 1);
+  protected readonly waitingForDayTwo = computed(() => betweenQualificationDays(this.stage()));
+  private readonly dayRegs = computed(() => this.regs().filter((r) => onQualificationDay(r, !!this.stage()?.qual_day2_at, this.activeDay())));
+  private readonly groupMeta = computed(() => qualificationGroupMeta(this.stage(), this.activeDay()));
+  protected readonly allQualified = computed(() => this.regs().filter((r) => r.status === 'registered').every((r) => this.isDone(r.profile_id)));
 
   protected readonly queue = computed(() =>
-    this.regs()
+    this.dayRegs()
       .filter((r) => r.status === 'registered')
       .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)),
   );
   /** очередь для показа: неявки остаются на своих местах серыми */
   protected readonly rows = computed(() =>
-    this.regs()
+    this.dayRegs()
       .filter((r) => r.status === 'registered' || r.status === 'no_show')
       .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)),
   );
@@ -422,7 +438,10 @@ export class AdminJudge implements OnInit, OnDestroy {
   });
   protected readonly doneCount = computed(() => this.queue().filter((r) => this.isDone(r.profile_id)).length);
   protected readonly standings = computed(() =>
-    qualStandings(this.queue().map((r) => ({ id: r.profile_id, queueOrder: r.queue_order ?? 1e9, runs: [...(this.runMap().get(r.profile_id)?.values() ?? [])] }))),
+    qualStandings(this.regs().filter((r) => r.status === 'registered').map((r) => ({
+      id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9,
+      runs: [...(this.runMap().get(r.profile_id)?.values() ?? [])],
+    }))),
   );
   protected readonly formTotal = computed(() => {
     this.formVersion();
@@ -445,13 +464,16 @@ export class AdminJudge implements OnInit, OnDestroy {
 
   constructor() {
     // на трассу вышла новая группа — бот пишет «едет / готовится» (только с пульта главного судьи, чтобы не дублировать)
-    let lastGroup: number | null | undefined;
+    let lastGroup: number | null = null;
+    let lastDay: QualificationDay | null = null;
     effect(() => {
       const g = this.activeGroup();
+      const day = this.stage()?.status === 'qualifying' && !this.waitingForDayTwo() ? this.activeDay() : null;
       untracked(() => {
         if (!this.loaded) return;
-        if (lastGroup !== undefined && g !== null && g !== lastGroup && this.live.chief() && this.mode() === 'qual') notify('groups', Number(this.id()));
+        if (day && day === lastDay && g !== null && g !== lastGroup && this.live.chief() && this.mode() === 'qual') notify('groups', Number(this.id()));
         lastGroup = g;
+        lastDay = day;
       });
     });
 
@@ -497,17 +519,16 @@ export class AdminJudge implements OnInit, OnDestroy {
 
   async ngOnInit() {
     const id = Number(this.id());
-    const { data } = await supabase.from('stages').select('id, title_ru, status, weights, judges, bracket_size, warmup, group_meta').eq('id', id).single();
-    this.stage.set(data);
     await this.live.start(id);
-    if (data?.status === 'battles' || data?.status === 'finished') this.mode.set('battles');
     await this.load();
+    if (this.stage()?.status === 'battles' || this.stage()?.status === 'finished') this.mode.set('battles');
     // Несколько пультов одновременно: любое изменение → перезагрузка (пачка событий — одна)
     const reload = batched(() => this.load());
     this.channel = supabase
       .channel(`judge-${id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'qual_runs', filter: `stage_id=eq.${id}` }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations', filter: `stage_id=eq.${id}` }, reload)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stages', filter: `id=eq.${id}` }, reload)
       .subscribe();
   }
 
@@ -515,16 +536,16 @@ export class AdminJudge implements OnInit, OnDestroy {
     if (this.channel) supabase.removeChannel(this.channel);
   }
 
-  private async load() {
+  protected async load() {
     const id = Number(this.id());
     const [regs, runs, warns, st] = await Promise.all([
-      supabase.from('registrations').select('profile_id, group_no, queue_order, status, profile:profiles(nickname, start_number, avatar_url, car)').eq('stage_id', id),
+      supabase.from('registrations').select('profile_id, qual_day, group_no, queue_order, status, profile:profiles(nickname, start_number, avatar_url, car)').eq('stage_id', id),
       supabase.from('qual_runs').select('profile_id, attempt, angle, style, line, spin, fail, total').eq('stage_id', id),
       supabase.from('sanctions').select('profile_id').eq('type', 'warning'),
-      supabase.from('stages').select('group_meta').eq('id', id).single(),
+      supabase.from('stages').select('id, title_ru, status, weights, judges, bracket_size, warmup, starts_at, qual_day2_at, qualifying_day, qual_day1_done, group_meta, group_meta_day2').eq('id', id).single(),
     ]);
     // названия групп могли поменять на странице участников
-    if (st.data) this.stage.update((s) => (s ? { ...s, group_meta: st.data.group_meta } : s));
+    if (st.data) this.stage.set(st.data);
     this.regs.set((regs.data ?? []) as unknown as Reg[]);
     this.runs.set(runs.data ?? []);
     const w = new Map<string, number>();
@@ -535,10 +556,10 @@ export class AdminJudge implements OnInit, OnDestroy {
   private loaded = false;
 
   protected gl(no: number | null) {
-    return groupLabel(no, this.stage()?.group_meta);
+    return groupLabel(no, this.groupMeta());
   }
   protected isBuffer(no: number | null) {
-    return !!no && !!this.stage()?.group_meta?.[no - 1]?.buffer;
+    return !!no && !!this.groupMeta()[no - 1]?.buffer;
   }
   /** группа, которая сейчас на трассе: первая, где есть непроехавшие */
   private readonly activeGroup = computed(() => this.queue().find((r) => !this.isDone(r.profile_id))?.group_no ?? null);
@@ -553,7 +574,7 @@ export class AdminJudge implements OnInit, OnDestroy {
   async toBuffer(c: Reg) {
     const st = this.stage();
     if (!st || !confirm(`${c.profile?.nickname}: перенести в буфер?`)) return;
-    const meta = [...(st.group_meta ?? [])];
+    const meta = [...this.groupMeta()];
     // вместе с неявками — их места в очереди не должны совпасть с новой нумерацией
     const q = this.rows().filter((r) => r.group_no);
     let buf = meta.findIndex((m) => m?.buffer) + 1;
@@ -562,12 +583,13 @@ export class AdminJudge implements OnInit, OnDestroy {
       buf = Math.max(meta.length, ...q.map((r) => r.group_no!)) + 1;
       while (meta.length < buf - 1) meta.push({});
       meta.push({ buffer: true, name: null });
-      const { error } = await supabase.from('stages').update({ group_meta: meta }).eq('id', st.id);
+      const groups = this.activeDay() === 2 ? { group_meta_day2: meta } : { group_meta: meta };
+      const { error } = await supabase.from('stages').update(groups).eq('id', st.id);
       if (error) {
         this.busy.set(false);
         return this.note(error.message, false);
       }
-      this.stage.set({ ...st, group_meta: meta });
+      this.stage.set({ ...st, ...groups });
     }
     // новая очередь: по группам, пилот — последним в буфере; пишем только изменившиеся строки
     const moved = { ...c, group_no: buf };

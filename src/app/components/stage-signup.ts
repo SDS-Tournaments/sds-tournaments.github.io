@@ -1,8 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, input, OnInit, output, signal } from '@angular/core';
+import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
 import { Loader } from './loader';
+import { QualificationDay, qualificationCapacity } from '../qualification';
+import { litePoll, SLOW_POLL_MS } from '../lite';
 
 interface OpenStage {
   id: number;
@@ -11,8 +13,12 @@ interface OpenStage {
   track: string | null;
   starts_at: string | null;
   battles_at: string | null;
+  qual_day2_at: string | null;
+  status: string;
+  checkin_closed: boolean;
+  checkin_closed_day2: boolean;
   reg_closed: boolean;
-  registrations: { profile_id: string; status: string }[];
+  registrations: { profile_id: string; status: string; qual_day: number | null }[];
 }
 
 // Регистрация пилота на этапы с открытой регистрацией
@@ -31,13 +37,32 @@ interface OpenStage {
           @if (s.track) { <p class="track">{{ s.track }}</p> }
           <div class="days">
             @if (s.starts_at) {
-              <div class="day"><span class="dl">{{ 'home.next.day1' | transloco }}</span><b class="mono">{{ s.starts_at | date: 'dd.MM · HH:mm' }}</b></div>
+              <div class="day"><span class="dl">{{ (s.qual_day2_at ? 'stage.qualDayOne' : 'home.next.day1') | transloco }}</span><b class="mono">{{ s.starts_at | date: 'dd.MM · HH:mm' }}</b></div>
+            }
+            @if (s.qual_day2_at) {
+              <div class="day"><span class="dl">{{ 'stage.qualDayTwo' | transloco }}</span><b class="mono">{{ s.qual_day2_at | date: 'dd.MM · HH:mm' }}</b></div>
             }
             @if (s.battles_at) {
-              <div class="day"><span class="dl">{{ 'home.next.day2' | transloco }}</span><b class="mono">{{ s.battles_at | date: 'dd.MM · HH:mm' }}</b></div>
+              <div class="day"><span class="dl">{{ (s.qual_day2_at ? 'stage.battlesShort' : 'home.next.day2') | transloco }}</span><b class="mono">{{ s.battles_at | date: 'dd.MM · HH:mm' }}</b></div>
             }
           </div>
           <p class="count subtle">{{ 'signup.count' | transloco: { n: count(s) } }}</p>
+          @if (mine && s.qual_day2_at) {
+            <div class="day-picker" role="group" [attr.aria-label]="'signup.qualChoose' | transloco">
+              <p>{{ (selectedDay(s) ? 'signup.qualYourDay' : 'signup.qualChoose') | transloco: { day: selectedDay(s) } }}</p>
+              @if (s.status === 'registration') {
+                <div class="day-options">
+                  @for (day of days; track day) {
+                    <button type="button" class="btn" [class.btn-primary]="selectedDay(s) === day" [class.btn-secondary]="selectedDay(s) !== day"
+                      [attr.aria-pressed]="selectedDay(s) === day" [disabled]="busy() || !canChoose(s, day)" (click)="choose(s, day)">
+                      {{ 'signup.qualOption' | transloco: { day: day } }}
+                      <small>{{ 'signup.qualFree' | transloco: { n: free(s, day) } }}</small>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
         </div>
         <div class="stub">
           <span class="lbl">{{ 'signup.pilot' | transloco }}</span>
@@ -46,11 +71,11 @@ interface OpenStage {
             <i class="code" aria-hidden="true"></i>
             @if (mine) { <span class="stamp" role="status">✓ {{ 'signup.stamp' | transloco }}</span> }
           </span>
-          @if (mine) {
+          @if (mine && s.status === 'registration') {
             <button class="leave" (click)="set(s, 'withdrawn')" [disabled]="busy()">{{ 'signup.leave' | transloco }}</button>
-          } @else if (s.reg_closed) {
+          } @else if (!mine && s.reg_closed) {
             <button class="btn btn-secondary join shut" disabled>🔒 {{ 'signup.closed' | transloco }}</button>
-          } @else {
+          } @else if (!mine) {
             <button class="btn btn-primary join" (click)="set(s, 'registered')" [disabled]="busy() || !hasNumber() || !hasDiscord()">{{ 'signup.joinShort' | transloco }}</button>
           }
         </div>
@@ -97,6 +122,12 @@ interface OpenStage {
     .dl { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-subtle); }
     .day b { font-size: 15px; }
     .count { margin: 12px 0 0; font-size: 12px; }
+    .day-picker { display: grid; gap: 8px; margin-top: 12px; }
+    .day-picker p { margin: 0; font-size: 13px; }
+    .day-options { display: flex; flex-wrap: wrap; gap: 8px; }
+    .day-options button { flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+    .day-options button[aria-pressed='true'] { opacity: 1; }
+    .day-options small { font-size: 11px; }
     /* корешок: пунктир отрыва, номер пилота, «штрихкод» */
     .stub {
       display: grid; justify-items: center; align-content: center; gap: 6px; padding: 16px 12px;
@@ -158,11 +189,14 @@ export class StageSignup implements OnInit {
   readonly numberLocked = input(false);
   /** запись изменилась — кабинет пересчитывает блокировку номера */
   readonly changed = output<void>();
+  readonly daySelection = output<boolean | null>();
   protected readonly stages = signal<OpenStage[]>([]);
   protected readonly busy = signal(false);
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
   private readonly transloco = inject(TranslocoService);
+  private readonly destroy = inject(DestroyRef);
+  protected readonly days = [1, 2] as const;
   protected readonly lang = signal(this.transloco.getActiveLang());
 
   constructor() {
@@ -171,17 +205,20 @@ export class StageSignup implements OnInit {
 
   ngOnInit() {
     this.load();
+    this.destroy.onDestroy(litePoll(() => !this.busy() && this.stages().some((s) => s.qual_day2_at && s.status === 'registration') && this.load(), SLOW_POLL_MS));
   }
 
   private async load() {
     const { data, error } = await supabase
       .from('stages')
-      .select('id, title_ru, title_en, track, starts_at, battles_at, reg_closed, registrations(profile_id, status)')
-      .eq('status', 'registration')
+      .select('id, title_ru, title_en, track, starts_at, battles_at, qual_day2_at, reg_closed, status, checkin_closed, checkin_closed_day2, registrations(profile_id, status, qual_day)')
+      .or('status.eq.registration,and(qual_day2_at.not.is.null,status.in.(qualifying,qual_done,battles))')
       .order('starts_at');
     this.loading.set(false);
     if (error) return this.error.set(error.message);
-    this.stages.set(data);
+    this.stages.set(data.filter((s) => s.status === 'registration' || this.isMine(s)));
+    const mine = data.filter((s) => s.status === 'registration' && s.qual_day2_at && this.isMine(s));
+    this.daySelection.emit(mine.length ? mine.every((s) => this.selectedDay(s) !== null) : null);
   }
 
   protected isMine(s: OpenStage) {
@@ -190,6 +227,35 @@ export class StageSignup implements OnInit {
 
   protected count(s: OpenStage) {
     return s.registrations.filter((r) => r.status === 'registered').length;
+  }
+
+  protected selectedDay(s: OpenStage) {
+    return s.registrations.find((r) => r.profile_id === this.profileId() && r.status === 'registered')?.qual_day ?? null;
+  }
+
+  protected free(s: OpenStage, day: QualificationDay) {
+    const taken = s.registrations.filter((r) => r.status === 'registered' && r.qual_day === day).length;
+    const entered = s.registrations.filter((r) => r.status !== 'withdrawn').length;
+    return Math.max(0, qualificationCapacity(entered) - taken);
+  }
+
+  protected canChoose(s: OpenStage, day: QualificationDay) {
+    const selected = this.selectedDay(s);
+    const frozen = (d: number | null) => d === 1 ? s.checkin_closed : d === 2 && s.checkin_closed_day2;
+    return s.status === 'registration' && selected !== day && !frozen(selected) && !frozen(day) && this.free(s, day) > 0;
+  }
+
+  protected async choose(s: OpenStage, day: QualificationDay) {
+    if (!this.canChoose(s, day)) return;
+    this.busy.set(true);
+    this.error.set(null);
+    const { error } = await supabase.rpc('choose_qualification_day', { p_stage: s.id, p_day: day });
+    await this.load();
+    this.busy.set(false);
+    if (error) {
+      const key = error.details === 'qualification_day_full' ? 'signup.qualFull' : error.details === 'qualification_day_closed' ? 'signup.qualClosed' : 'signup.qualError';
+      this.error.set(this.transloco.translate(key));
+    }
   }
 
   async set(s: OpenStage, status: 'registered' | 'withdrawn') {

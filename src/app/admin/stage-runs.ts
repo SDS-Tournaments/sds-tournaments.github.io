@@ -2,10 +2,12 @@ import { Component, computed, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { supabase } from '../auth';
 import { Fail, qualStandings } from '../scoring/scoring';
+import { QualificationSchedule } from '../qualification';
 
 type Crit = 'angle' | 'style' | 'line';
 interface Reg {
   profile_id: string;
+  qual_day: number | null;
   queue_order: number | null;
   status: string;
   profile: { nickname: string; start_number: number | null } | null;
@@ -48,11 +50,15 @@ const FAIL_LABEL: Record<Fail, string> = { spin: 'Спин', crash: 'Авари�
             @for (r of rows(); track r.profile_id) {
               <tr [class.dq]="r.status === 'dq'">
                 <td class="mono">{{ place().get(r.profile_id) ?? '—' }}</td>
-                <td><span class="mono n">{{ r.profile?.start_number ?? '—' }}</span> {{ r.profile?.nickname }} @if (r.status === 'dq') { <span class="badge">DQ</span> }</td>
+                <td>
+                  <span class="mono n">{{ r.profile?.start_number ?? '—' }}</span> {{ r.profile?.nickname }}
+                  @if (stage()?.qual_day2_at && r.qual_day) { <span class="subtle"> · День {{ r.qual_day }}</span> }
+                  @if (r.status === 'dq') { <span class="badge">DQ</span> }
+                </td>
                 @for (a of [1, 2]; track a) {
                   @let run = runOf(r.profile_id, a);
                   <td class="num">
-                    <button type="button" class="cell mono" [class.on]="isEditing(r.profile_id, a)" [class.fail]="run?.spin" (click)="edit(r.profile_id, a)">
+                    <button type="button" class="cell mono" [class.on]="isEditing(r.profile_id, a)" [class.fail]="run?.spin" [disabled]="!run && !canChangeAttempts(r)" (click)="edit(r.profile_id, a)">
                       {{ run ? (run.spin ? failLabel(run) : run.total) : '—' }}
                     </button>
                   </td>
@@ -77,7 +83,7 @@ const FAIL_LABEL: Record<Fail, string> = { spin: 'Спин', crash: 'Авари�
                       }
                       <button class="btn btn-primary" type="submit" [disabled]="busy() || !valid()">Сохранить</button>
                       <button class="btn btn-ghost" type="button" (click)="editing.set(null)">Отмена</button>
-                      @if (runOf(r.profile_id, editing()!.attempt)) {
+                      @if (runOf(r.profile_id, editing()!.attempt) && canChangeAttempts(r)) {
                         <button class="btn btn-ghost danger" type="button" (click)="remove()" [disabled]="busy()">Удалить попытку</button>
                       }
                     </form>
@@ -121,6 +127,7 @@ const FAIL_LABEL: Record<Fail, string> = { spin: 'Спин', crash: 'Авари�
 })
 export class AdminStageRuns implements OnInit {
   readonly stageId = input.required<number>();
+  readonly stage = input<(QualificationSchedule & { status: string }) | null>(null);
   protected readonly regs = signal<Reg[]>([]);
   protected readonly runs = signal<Run[]>([]);
   protected readonly weights = signal<Record<Crit, number>>({ angle: 0, style: 0, line: 0 });
@@ -137,7 +144,7 @@ export class AdminStageRuns implements OnInit {
     qualStandings(
       this.regs()
         .filter((r) => r.status === 'registered')
-        .map((r) => ({ id: r.profile_id, queueOrder: r.queue_order ?? 1e9, runs: this.runs().filter((x) => x.profile_id === r.profile_id) })),
+        .map((r) => ({ id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9, runs: this.runs().filter((x) => x.profile_id === r.profile_id) })),
     ),
   );
   protected readonly place = computed(() => new Map(this.standings().map((s) => [s.id, s.place])));
@@ -161,7 +168,7 @@ export class AdminStageRuns implements OnInit {
   private async load() {
     const id = this.stageId();
     const [regs, runs] = await Promise.all([
-      supabase.from('registrations').select('profile_id, queue_order, status, profile:profiles(nickname, start_number)').eq('stage_id', id),
+      supabase.from('registrations').select('profile_id, qual_day, queue_order, status, profile:profiles(nickname, start_number)').eq('stage_id', id),
       supabase.from('qual_runs').select('profile_id, attempt, angle, style, line, spin, fail, total').eq('stage_id', id),
     ]);
     this.regs.set((regs.data ?? []) as unknown as Reg[]);
@@ -170,6 +177,12 @@ export class AdminStageRuns implements OnInit {
 
   protected runOf(pid: string, attempt: number) {
     return this.runs().find((r) => r.profile_id === pid && r.attempt === attempt);
+  }
+
+  protected canChangeAttempts(pilot: Reg) {
+    const stage = this.stage();
+    return !stage?.qual_day2_at || (stage.status === 'qualifying' && pilot.qual_day === stage.qualifying_day
+      && !(stage.qualifying_day === 1 && stage.qual_day1_done));
   }
   protected isEditing(pid: string, attempt: number) {
     const e = this.editing();
