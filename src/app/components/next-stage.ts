@@ -43,7 +43,6 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
          X (скрытый, 120+) вокруг карточки бьют молнии (сами стоят на месте), выбросы энергии, «ЭТО НЕРЕАЛЬНО» -->
     @if (hypeOn() && hy().level >= 7) { <i class="echo e1" aria-hidden="true"></i><i class="echo e2" aria-hidden="true"></i> }
     @if (hypeOn() && hy().level >= 6) { <i class="orbit" aria-hidden="true"></i> }
-    @if (hypeOn() && hy().level >= 9) { <span class="shout" [class.loud]="hy().level >= 10" [style]="hy().level >= 10 ? glitchVars() : null">{{ (lvx() ? 'home.next.shoutX' : hy().level >= 10 ? 'home.next.shout10' : 'home.next.shout9') | transloco }}</span> }
     @if (hypeOn() && hy().level >= 9) {
       <span class="lock" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span class="sparks" aria-hidden="true">
@@ -154,6 +153,12 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
       }
       @if (between()) { <p class="eyebrow wait">{{ 'home.next.untilBattles' | transloco }}</p> }
       @else if (waitingForDayTwo()) { <p class="eyebrow wait">{{ 'home.next.untilQualTwo' | transloco }}</p> }
+
+      @if (hypeOn() && hy().level >= 9) {
+        <div class="shout-slot" aria-hidden="true">
+          <span class="shout" [class.loud]="hy().level >= 10" [style]="hy().level >= 10 ? glitchVars() : null">{{ (lvx() ? 'home.next.shoutX' : hy().level >= 10 ? 'home.next.shout10' : 'home.next.shout9') | transloco }}</span>
+        </div>
+      }
 
       @if (!live() && target()) {
         <div class="timer mono" role="timer">
@@ -308,7 +313,6 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     .battle-date { grid-template-columns: max-content 1fr; gap: 8px; align-items: center; }
     .battle-date .dv { justify-self: end; }
     .battle-date .dv b { font-size: 15px; }
-    :host(.split-qualification) .shout { top: -8px; }
 
     /* Хайп: рамка, свечение и число — цветом уровня; пульс чаще с ростом уровня */
     :host(.hype) { border-color: var(--hc); box-shadow: 0 0 var(--hr) var(--hg); isolation: isolate; }
@@ -373,6 +377,9 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     /* 5: острые углы, рамка толще, карточка крупнее */
     :host(.g5) { border-radius: 0; border-width: 2px; scale: 1.03; transition: border-radius 600ms var(--ease-out), scale 600ms var(--ease-out); }
     /* 9–10: надпись-штамп поверх карточки: впечатывается, держится, пропадает и снова */
+    .shout-slot { display: contents; }
+    :host(.split-qualification) .shout-slot { display: block; position: relative; block-size: 38px; }
+    :host(.split-qualification) .shout { top: 50%; }
     .shout {
       position: absolute; left: 50%; top: 42%; z-index: 3; pointer-events: none; white-space: nowrap;
       padding: 8px 16px; border: 2px solid var(--hc); background: rgba(0, 0, 0, 0.82);
@@ -389,6 +396,7 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
       mask-image: linear-gradient(90deg, #000 46%, transparent 54%); mask-size: 260% 100%; mask-repeat: no-repeat;
       animation: rage 10s linear 0.6s infinite;
     }
+    :host(.split-qualification) .shout.loud { font-size: clamp(20px, 6.6vw, 34px); }
     /* во время глитча текст подменяется «сходящими с ума» вариантами (--g1…--g5 из glitchVars), --g0 — настоящий */
     .shout.loud::after {
       content: var(--g0); position: absolute; left: 0; top: 0; white-space: nowrap; color: color-mix(in oklab, var(--hc), #fff 70%);
@@ -552,6 +560,7 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     .hb-note { margin: 0; font-size: 12px; color: var(--ink-muted); }
 
     @media (prefers-reduced-motion: reduce) {
+      :host(.split-qualification) .shout-slot { display: none; }
       :host(.hype) .hglow, :host(.r2)::before, .live .dot::after,
       .orbit::before, .sparks i, .flames, :host(.max), :host(.max) .num,
       .shout, .echo, :host(.g8) .title, :host(.g8) .num, .lock i, .shards i,
