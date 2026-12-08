@@ -34,7 +34,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
           @if (general(); as g) {
             <a class="sponsor rise" style="--i: 4" [href]="g.url" target="_blank" rel="noopener">
               <span class="sponsor-lbl">{{ 'sponsor.general' | transloco }}</span>
-              @if (g.logo_url) { <img [src]="g.logo_url" [alt]="g.name" height="32" /> } @else { <span class="sponsor-name">{{ g.name }}</span> }
+              @if (g.logo_url) { <img [src]="g.logo_url" [alt]="g.name" /> } @else { <span class="sponsor-name">{{ g.name }}</span> }
             </a>
           }
         </div>
@@ -122,7 +122,8 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
                 <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [attr.aria-label]="s.name">
                   <span class="partner-brand">
                     @if (s.logo_url && !failedPartnerLogos().has(s.logo_url)) {
-                      <img [src]="s.logo_url" [alt]="s.name" loading="lazy" decoding="async" (error)="hideFailedPartnerLogo(s.logo_url)" />
+                      <img [src]="s.logo_url" [alt]="s.name" [class.partner-banner]="s.logo_url === '/sponsors/active.jpg'"
+                        loading="lazy" decoding="async" (error)="hideFailedPartnerLogo(s.logo_url)" />
                     } @else {
                       <b>{{ s.name }}</b>
                     }
@@ -256,23 +257,30 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
 
     /* Подпись и логотип партнёра в hero-блоке */
     .sponsor {
-      display: inline-grid;
-      gap: 4px;
-      margin-top: 48px;
-      padding: 0 0 0 16px;
-      border-left: 2px solid var(--primary);
-      background: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 100%;
+      margin-top: 32px;
+      padding: 9px 13px;
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--r-sm);
+      background: var(--surface-1);
       color: var(--ink);
-      &:hover { color: var(--primary-hover); }
+      transition: border-color var(--fast), color var(--fast);
+      &:hover, &:focus-visible { color: var(--primary-hover); border-color: var(--primary); }
     }
     .sponsor-lbl {
+      padding-inline-end: 12px;
+      border-inline-end: 1px solid var(--hairline-strong);
       font-size: 11px;
-      letter-spacing: 1.5px;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: var(--ink-subtle);
+      color: var(--ink-muted);
     }
+    .sponsor img { display: block; width: min(185px, 42vw); height: 20px; object-fit: contain; object-position: left; }
     .sponsor-name {
-      font-size: 20px;
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
@@ -371,12 +379,39 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     }
     .logos a[href]:hover .partner-arrow, .logos a:focus-visible .partner-arrow { color: var(--primary); }
     .logos img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+    .logos img.partner-banner {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      object-fit: cover;
+    }
+    .logos a:has(.partner-banner) {
+      overflow: hidden;
+      border-color: color-mix(in srgb, #ee302a 52%, var(--hairline));
+    }
+    .logos a:has(.partner-banner) .partner-arrow {
+      display: grid;
+      place-items: center;
+      top: 8px;
+      right: 8px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #130707d9;
+      color: #fff;
+    }
+    .logos a[href]:has(.partner-banner):is(:hover, :focus-visible) { border-color: #ff625a; }
     @media (max-width: 600px) {
       .logos { grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); gap: 8px; }
       .logos a { min-height: 108px; padding-block: 16px 12px; }
       .partner-brand { height: 52px; }
     }
-    .sponsor img { height: 32px; width: auto; }
+    @media (max-width: 360px) {
+      .logos { grid-template-columns: 1fr; }
+      .sponsor { gap: 8px; padding-inline: 9px; }
+      .sponsor-lbl { padding-inline-end: 8px; }
+      .sponsor img { width: 37vw; }
+    }
 
     .day { display: block; margin-top: 10px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--primary); }
     .step-no {
