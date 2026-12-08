@@ -77,7 +77,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     }
 
     @if (pilots().length) {
-      <section class="section container">
+      <section class="section container season-leaders" [class.with-partners]="sponsors().length > 0">
         <p class="eyebrow" reveal>{{ seasonTitle() }}</p>
         <h2 class="display-lg" reveal>{{ 'home.leaders' | transloco }}</h2>
         <div class="leaders">
@@ -112,6 +112,23 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
       </section>
     }
 
+    @if (sponsors().length) {
+      <section class="sponsors container" aria-labelledby="home-partners" reveal>
+        <div class="card partner-panel">
+          <h2 id="home-partners">{{ 'home.partners' | transloco }}</h2>
+          <ul class="logos">
+            @for (s of sponsors(); track s.id) {
+              <li>
+                <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [title]="s.name">
+                  @if (s.logo_url) { <img [src]="s.logo_url" [alt]="s.name" loading="lazy" decoding="async" /> } @else { {{ s.name }} }
+                </a>
+              </li>
+            }
+          </ul>
+        </div>
+      </section>
+    }
+
     <section class="section container">
       <p class="eyebrow" reveal>{{ 'home.how.eyebrow' | transloco }}</p>
       <h2 class="display-lg" reveal>{{ 'home.how.title' | transloco }}</h2>
@@ -127,18 +144,6 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
       </div>
     </section>
 
-    @if (sponsors().length) {
-      <section class="sponsors container" reveal>
-        <p class="eyebrow">{{ 'home.partners' | transloco }}</p>
-        <div class="logos">
-          @for (s of sponsors(); track s.id) {
-            <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [title]="s.name">
-              @if (s.logo_url) { <img [src]="s.logo_url" [alt]="s.name" /> } @else { {{ s.name }} }
-            </a>
-          }
-        </div>
-      </section>
-    }
     }
   `,
   styles: `
@@ -301,13 +306,37 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .pts { font-size: 18px; color: var(--primary); }
     .more { display: inline-block; margin-top: 24px; }
 
-    .sponsors { padding-block: 32px 96px; text-align: center; }
-    .logos { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px 48px; margin-top: 16px; }
-    .logos a { color: var(--ink-subtle); background: none; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; transition: color var(--fast), opacity var(--fast); }
-    .logos a:hover { color: var(--ink); }
-    .logos a.gen { color: var(--ink); font-size: 20px; }
-    .logos img { height: 36px; width: auto; opacity: 0.7; filter: grayscale(1) brightness(1.6); transition: opacity var(--fast), filter var(--fast); }
-    .logos a:hover img, .logos a.gen img { opacity: 1; filter: none; }
+    .season-leaders.with-partners { padding-bottom: clamp(24px, 4vw, 48px); }
+    .partner-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+      align-items: center;
+      gap: 18px 24px;
+      padding: clamp(16px, 3vw, 24px);
+    }
+    .partner-panel h2 { margin: 0; font-size: 24px; }
+    .logos { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin: 0; padding: 0; }
+    .logos li { display: flex; min-width: 0; max-width: 100%; }
+    .logos a {
+      display: grid;
+      align-items: center;
+      min-height: 64px;
+      min-width: 0;
+      padding: 12px 18px;
+      border: 1px solid var(--hairline);
+      border-radius: var(--r-md);
+      background: var(--surface-2);
+      color: var(--ink-muted);
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      text-transform: uppercase;
+      overflow-wrap: anywhere;
+      transition: border-color var(--fast), color var(--fast);
+    }
+    .logos a.gen, .logos a[href]:hover, .logos a:focus-visible { color: var(--ink); }
+    .logos a[href]:hover, .logos a:focus-visible { border-color: var(--primary); }
+    .logos img { display: block; width: auto; height: auto; max-width: min(150px, 100%); max-height: 36px; object-fit: contain; }
+    @media (max-width: 680px) { .partner-panel { grid-template-columns: minmax(0, 1fr); } }
     .sponsor img { height: 32px; width: auto; }
 
     .day { display: block; margin-top: 10px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--primary); }
