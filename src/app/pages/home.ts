@@ -31,12 +31,6 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
             <a routerLink="/stages" class="btn btn-primary">{{ 'home.toStages' | transloco }} →</a>
             <a routerLink="/standings" class="btn btn-secondary">{{ 'home.toStandings' | transloco }}</a>
           </div>
-          @if (general(); as g) {
-            <a class="sponsor rise" style="--i: 4" [href]="g.url" target="_blank" rel="noopener">
-              <span class="sponsor-lbl">{{ 'sponsor.general' | transloco }}</span>
-              @if (g.logo_url) { <img [src]="g.logo_url" [alt]="g.name" /> } @else { <span class="sponsor-name">{{ g.name }}</span> }
-            </a>
-          }
         </div>
         <app-next-stage
           [stageId]="next()?.id ?? null"
@@ -255,38 +249,6 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .lead { max-width: 520px; font-size: 18px; margin: 0 0 32px; }
     .cta { display: flex; flex-wrap: wrap; gap: 12px; }
 
-    /* Подпись и логотип партнёра в hero-блоке */
-    .sponsor {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      max-width: 100%;
-      margin-top: 32px;
-      padding: 9px 13px;
-      border: 1px solid var(--hairline-strong);
-      border-radius: var(--r-sm);
-      background: var(--surface-1);
-      color: var(--ink);
-      transition: border-color var(--fast), color var(--fast);
-      &:hover, &:focus-visible { color: var(--primary-hover); border-color: var(--primary); }
-    }
-    .sponsor-lbl {
-      padding-inline-end: 12px;
-      border-inline-end: 1px solid var(--hairline-strong);
-      font-size: 11px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--ink-muted);
-    }
-    .sponsor img { display: block; width: min(185px, 42vw); height: 20px; object-fit: contain; object-position: left; }
-    .sponsor-name {
-      font-size: 14px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      transition: color var(--fast);
-    }
-
     h2 { margin: 12px 0 48px; max-width: 640px; }
     .steps {
       display: grid;
@@ -408,9 +370,6 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     }
     @media (max-width: 360px) {
       .logos { grid-template-columns: 1fr; }
-      .sponsor { gap: 8px; padding-inline: 9px; }
-      .sponsor-lbl { padding-inline-end: 8px; }
-      .sponsor img { width: 37vw; }
     }
 
     .day { display: block; margin-top: 10px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--primary); }
@@ -437,7 +396,6 @@ export class Home implements OnInit {
   protected readonly seasonTitle = signal('');
   protected readonly sponsors = signal<Sponsor[]>([]);
   protected readonly failedPartnerLogos = signal<ReadonlySet<string>>(new Set());
-  protected readonly general = computed(() => this.sponsors().find((s) => s.tier === 'general') ?? null);
   private readonly lang = signal(inject(TranslocoService).getActiveLang());
   private readonly destroy = inject(DestroyRef);
   private readonly rawRoad = signal<(Omit<RoadStage, 'title'> & { title_ru: string; title_en: string | null })[]>([]);
