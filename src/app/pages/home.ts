@@ -290,7 +290,6 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
       gap: clamp(16px, 3vw, 24px);
       padding: clamp(18px, 3vw, 32px);
       border-color: color-mix(in srgb, var(--primary) 25%, var(--hairline));
-      background: linear-gradient(110deg, color-mix(in srgb, var(--primary) 8%, var(--surface-1)), var(--surface-1) 65%);
     }
     .partner-panel h2 {
       margin: 0;
