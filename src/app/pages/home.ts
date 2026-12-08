@@ -119,8 +119,16 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
           <ul class="logos">
             @for (s of sponsors(); track s.id) {
               <li>
-                <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [title]="s.name">
-                  @if (s.logo_url) { <img [src]="s.logo_url" [alt]="s.name" loading="lazy" decoding="async" /> } @else { {{ s.name }} }
+                <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [attr.aria-label]="s.name">
+                  <span class="partner-brand">
+                    @if (s.tier === 'general') { <span class="partner-role">{{ 'sponsor.general' | transloco }}</span> }
+                    @if (s.logo_url) {
+                      <img [src]="s.logo_url" [alt]="s.name" loading="lazy" decoding="async" />
+                    } @else {
+                      <b>{{ s.name }}</b>
+                    }
+                  </span>
+                  @if (s.url) { <span class="partner-arrow" aria-hidden="true">↗</span> }
                 </a>
               </li>
             }
@@ -309,33 +317,63 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .season-leaders.with-partners { padding-bottom: clamp(24px, 4vw, 48px); }
     .partner-panel {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+      grid-template-columns: minmax(170px, 1fr) minmax(0, 3fr);
       align-items: center;
-      gap: 18px 24px;
-      padding: clamp(16px, 3vw, 24px);
+      gap: 18px clamp(24px, 4vw, 48px);
+      padding: clamp(18px, 3vw, 32px);
+      border-color: color-mix(in srgb, var(--primary) 25%, var(--hairline));
+      background: linear-gradient(110deg, color-mix(in srgb, var(--primary) 8%, var(--surface-1)), var(--surface-1) 65%);
     }
-    .partner-panel h2 { margin: 0; font-size: 24px; }
-    .logos { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin: 0; padding: 0; }
-    .logos li { display: flex; min-width: 0; max-width: 100%; }
-    .logos a {
+    .partner-panel h2 {
+      margin: 0;
+      padding-left: 14px;
+      border-left: 2px solid var(--primary);
+      font-size: clamp(24px, 3vw, 32px);
+      line-height: 1.15;
+      letter-spacing: -0.035em;
+    }
+    .logos {
       display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      gap: 12px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .logos li { display: flex; min-width: 0; }
+    .logos a {
+      display: flex;
       align-items: center;
-      min-height: 64px;
+      justify-content: space-between;
+      gap: 12px;
+      flex: 1;
+      min-height: 84px;
       min-width: 0;
-      padding: 12px 18px;
-      border: 1px solid var(--hairline);
+      padding: 14px clamp(14px, 2vw, 24px);
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r-md);
       background: var(--surface-2);
-      color: var(--ink-muted);
-      font-weight: 600;
-      letter-spacing: 0.025em;
-      text-transform: uppercase;
+      color: var(--ink);
       overflow-wrap: anywhere;
-      transition: border-color var(--fast), color var(--fast);
+      transition: border-color var(--fast), background-color var(--fast);
     }
-    .logos a.gen, .logos a[href]:hover, .logos a:focus-visible { color: var(--ink); }
-    .logos a[href]:hover, .logos a:focus-visible { border-color: var(--primary); }
-    .logos img { display: block; width: auto; height: auto; max-width: min(150px, 100%); max-height: 36px; object-fit: contain; }
+    .logos a.gen { border-color: color-mix(in srgb, var(--primary) 28%, var(--hairline)); }
+    .logos a[href]:hover, .logos a:focus-visible { border-color: var(--primary); background-color: var(--surface-3); }
+    .partner-brand { display: grid; min-width: 0; gap: 5px; }
+    .partner-brand b { font-size: clamp(17px, 2vw, 23px); line-height: 1.17; }
+    .partner-role { color: var(--primary); font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+    .partner-arrow {
+      display: grid;
+      place-items: center;
+      flex: 0 0 34px;
+      height: 34px;
+      border: 1px solid var(--hairline-strong);
+      border-radius: 50%;
+      color: var(--ink-muted);
+      font-size: 17px;
+    }
+    .logos a[href]:hover .partner-arrow, .logos a:focus-visible .partner-arrow { color: var(--primary); }
+    .logos img { display: block; width: auto; height: auto; max-width: min(175px, 100%); max-height: 38px; object-fit: contain; }
     @media (max-width: 680px) { .partner-panel { grid-template-columns: minmax(0, 1fr); } }
     .sponsor img { height: 32px; width: auto; }
 
