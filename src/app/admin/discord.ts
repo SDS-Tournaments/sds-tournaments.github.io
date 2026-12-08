@@ -1,7 +1,7 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { STAGE_STATUS } from './labels';
 import { FormsModule } from '@angular/forms';
-import { supabase } from '../auth';
+import { Auth, supabase } from '../auth';
 
 type Lang = 'ru' | 'en' | 'test';
 type Stage = { id: number; title_ru: string; status: string };
@@ -24,6 +24,48 @@ const RUN_ALL: { type: string; label: string }[] = [
   imports: [FormsModule],
   template: `
     <h1 class="display-md">Discord</h1>
+    @if (auth.profile()?.role === 'admin') {
+      <form class="stack card composer" (ngSubmit)="sendAnnouncement(false)">
+        <h2 class="h">Свободный анонс</h2>
+        <div class="composer-fields">
+          <label class="field">
+            <span class="lbl">Заголовок (необязательно)</span>
+            <input class="input" name="announcementTitle" maxlength="120" [(ngModel)]="announcementTitle" />
+          </label>
+          <label class="field">
+            <span class="lbl">Канал объявления</span>
+            <select class="input" name="announcementLang" [(ngModel)]="announcementLang">
+              <option value="ru">Русский</option>
+              <option value="en">Английский</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span class="lbl">Текст объявления</span>
+          <textarea class="input" name="announcementMessage" rows="6" required maxlength="2000" [(ngModel)]="announcementMessage"></textarea>
+          <span class="subtle small counter">{{ announcementMessage.length }} / 2000</span>
+        </label>
+        @if (savedTestMode) {
+          <p class="warn small">Включён тестовый режим. Анонсы направляются в тестовый канал.</p>
+        } @else if (testMode) {
+          <p class="warn small">Тестовый режим выбран. Нажмите «Сохранить», чтобы применить настройку.</p>
+        } @else if (loadedSettings && !savedHooks[announcementLang]) {
+          <p class="subtle small">Сохраните вебхук выбранного канала в настройках ниже.</p>
+        }
+        @if (loadedSettings && !savedHooks.test) {
+          <p class="subtle small">Для тестовой отправки сохраните вебхук тестового канала.</p>
+        }
+        <div class="row">
+          @if (!savedTestMode && !testMode) {
+            <button type="submit" class="btn btn-primary" [disabled]="!announcementReady || !savedHooks[announcementLang]">Отправить анонс</button>
+          }
+          <button type="button" class="btn btn-secondary" (click)="sendAnnouncement(true)" [disabled]="!announcementReady || !savedHooks.test">Отправить в тестовый канал</button>
+          @if (announcementFeedback(); as result) {
+            <span role="status" [class]="result.ok ? 'ok' : 'bad'">{{ result.text }}</span>
+          }
+        </div>
+      </form>
+    }
     <form class="stack" (ngSubmit)="save()">
       <section class="card stack">
         <h2 class="h">Сервер</h2>
@@ -100,6 +142,11 @@ const RUN_ALL: { type: string; label: string }[] = [
     h1 { margin-bottom: 24px; }
     .stack { display: grid; gap: 16px; }
     form.stack { gap: 24px; }
+    form.composer { gap: 16px; margin-bottom: 24px; }
+    .composer-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(145px, 1fr); gap: 12px; }
+    .composer textarea { resize: vertical; }
+    .counter { justify-self: end; }
+    @media (max-width: 560px) { .composer-fields { grid-template-columns: 1fr; } }
     .h { font-size: 18px; }
     .field { display: grid; gap: 6px; }
     .lbl { font-size: 13px; color: var(--ink-muted); }
@@ -118,6 +165,14 @@ const RUN_ALL: { type: string; label: string }[] = [
   `,
 })
 export class AdminDiscord implements OnInit {
+  protected readonly auth = inject(Auth);
+  protected announcementTitle = '';
+  protected announcementMessage = '';
+  protected announcementLang: 'ru' | 'en' = 'ru';
+  protected readonly announcementFeedback = signal<{ ok: boolean; text: string } | null>(null);
+  protected savedHooks: Record<Lang, boolean> = { ru: false, en: false, test: false };
+  protected savedTestMode = false;
+  protected loadedSettings = false;
   protected readonly langs: { k: Lang; label: string }[] = [
     { k: 'ru', label: 'Вебхук русского канала объявлений' },
     { k: 'en', label: 'Вебхук английского канала (для зарубежных пилотов)' },
@@ -134,6 +189,11 @@ export class AdminDiscord implements OnInit {
   protected readonly ok = signal(true);
   protected readonly testMsg = signal<Partial<Record<Lang, { ok: boolean; text: string }>>>({});
 
+  protected get announcementReady() {
+    return this.loadedSettings && !this.busy() && !!this.announcementMessage.trim() &&
+      this.announcementMessage.length <= 2000 && this.announcementTitle.length <= 120;
+  }
+
   async ngOnInit() {
     const [s, p, st] = await Promise.all([
       supabase.from('app_settings').select('discord_invite').single(),
@@ -143,9 +203,38 @@ export class AdminDiscord implements OnInit {
     this.invite = s.data?.discord_invite ?? '';
     this.hooks = { ru: p.data?.discord_webhook_url ?? '', en: p.data?.discord_webhook_en ?? '', test: p.data?.discord_webhook_test ?? '' };
     this.testMode = !!p.data?.discord_test_mode;
+    this.loadedSettings = !p.error;
+    if (this.loadedSettings) this.rememberSavedSettings(this.hooks, this.testMode);
     this.stages.set(st.data ?? []);
     // по умолчанию — этап, который идёт или ближайший (не черновик)
     this.stageId = (st.data ?? []).find((x) => x.status !== 'draft' && x.status !== 'finished')?.id ?? st.data?.[0]?.id ?? null;
+  }
+
+  protected async sendAnnouncement(test: boolean) {
+    const lang = this.announcementLang;
+    if (!this.announcementReady || this.auth.profile()?.role !== 'admin') return;
+    if (test ? !this.savedHooks.test : this.savedTestMode || this.testMode || !this.savedHooks[lang]) return;
+    const target = lang === 'ru' ? 'русский канал' : 'английский канал';
+    if (!test && !confirm(`Отправить анонс в ${target} Discord?`)) return;
+    this.busy.set(true);
+    this.announcementFeedback.set(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('discord-notify', {
+        body: { type: 'custom', lang, test, title: this.announcementTitle, message: this.announcementMessage },
+      });
+      if (error || !data?.sent) {
+        const details = error ? (await error.context?.json?.().catch(() => null))?.error : data?.error;
+        this.announcementFeedback.set({ ok: false, text: details ?? 'Не удалось подтвердить отправку. Проверьте канал Discord перед повтором.' });
+        return;
+      }
+      this.announcementFeedback.set({
+        ok: true, text: data.channel === 'test' ? 'Анонс отправлен в тестовый канал' : `Анонс отправлен в ${target}`,
+      });
+    } catch {
+      this.announcementFeedback.set({ ok: false, text: 'Не удалось подтвердить отправку. Проверьте канал Discord перед повтором.' });
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   /** все объявления по выбранному этапу — в тестовый канал, по очереди */
@@ -183,18 +272,29 @@ export class AdminDiscord implements OnInit {
   async save() {
     this.busy.set(true);
     const nul = (v: string) => v.trim() || null;
+    const hooks = { ...this.hooks };
+    const testMode = this.testMode;
     const [a, b] = await Promise.all([
       supabase.from('app_settings').update({ discord_invite: nul(this.invite) }).eq('id', 1).select('id'),
       supabase
         .from('private_settings')
-        .update({ discord_webhook_url: nul(this.hooks.ru), discord_webhook_en: nul(this.hooks.en), discord_webhook_test: nul(this.hooks.test), discord_test_mode: this.testMode })
+        .update({ discord_webhook_url: nul(hooks.ru), discord_webhook_en: nul(hooks.en), discord_webhook_test: nul(hooks.test), discord_test_mode: testMode })
         .eq('id', 1)
         .select('id'),
     ]);
     this.busy.set(false);
+    if (!b.error && b.data?.length) {
+      this.loadedSettings = true;
+      this.rememberSavedSettings(hooks, testMode);
+    }
     // RLS не даёт ошибку, а просто не обновляет строку — проверяем, что строка правда записалась
     const err = a.error?.message ?? b.error?.message ?? (!a.data?.length || !b.data?.length ? 'База не приняла изменения: сохранять может только организатор (роль «Организатор»).' : null);
     this.msg.set(err ?? 'Сохранено');
     this.ok.set(!err);
+  }
+
+  private rememberSavedSettings(hooks: Record<Lang, string>, testMode: boolean) {
+    this.savedHooks = { ru: !!hooks.ru.trim(), en: !!hooks.en.trim(), test: !!hooks.test.trim() };
+    this.savedTestMode = testMode;
   }
 }

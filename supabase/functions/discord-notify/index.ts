@@ -124,15 +124,14 @@ function groupLabel(no: number, meta: GroupMeta[] | null, l: Lang) {
   return `${T[l].group} ${no - m.slice(0, no - 1).filter((x) => x?.buffer).length}`;
 }
 
-async function send(hook: string, embed: Embed) {
+async function send(hook: string, embed: Embed, mentionEveryone = true) {
   const res = await fetch(hook, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       username: 'Sad Drift Series',
-      // каждое объявление пингует весь сервер; allowed_mentions — иначе Discord может не дать вебхуку упомянуть @everyone
-      content: '@everyone',
-      allowed_mentions: { parse: ['everyone'] },
+      content: mentionEveryone ? '@everyone' : undefined,
+      allowed_mentions: { parse: mentionEveryone ? ['everyone'] : [] },
       avatar_url: SITE ? `${SITE}/icon.png` : undefined,
       embeds: [{ ...embed, thumbnail: SITE ? { url: `${SITE}/icon.png` } : undefined, footer: { text: 'Sad Drift Series · CarX Drift Racing Online 2' }, timestamp: new Date().toISOString() }],
     }),
@@ -150,13 +149,41 @@ Deno.serve(async (req) => {
 
   let uid: string | undefined;
   let staff = cron;
+  let admin = false;
   if (!cron) {
     const token = req.headers.get('Authorization')?.replace('Bearer ', '') ?? '';
     const { data: who } = await db.auth.getUser(token);
     uid = who.user?.id;
     if (!uid) return json({ error: 'Нужен вход' }, 401);
     const { data: me } = await db.from('profiles').select('role').eq('id', uid).single();
-    staff = me?.role === 'admin' || me?.role === 'staff';
+    admin = me?.role === 'admin';
+    staff = admin || me?.role === 'staff';
+  }
+
+  if (type === 'custom') {
+    if (!admin) return json({ error: 'Анонсы может отправлять только организатор' }, 403);
+    if (lang !== 'ru' && lang !== 'en') return json({ error: 'Выберите русский или английский канал' }, 400);
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const description = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!description || description.length > 2000 || title.length > 120) {
+      return json({ error: 'Введите текст до 2000 символов и заголовок до 120 символов' }, 400);
+    }
+
+    const channel = body.test === true || settings?.discord_test_mode ? 'test' : lang;
+    const hook = channel === 'test' ? settings?.discord_webhook_test :
+      channel === 'ru' ? settings?.discord_webhook_url : settings?.discord_webhook_en;
+    if (!hook) return json({ error: 'Сохраните вебхук выбранного канала в админке Discord' }, 400);
+    const heading = title || (lang === 'ru' ? 'Объявление' : 'Announcement');
+    try {
+      const error = await send(hook, {
+        title: channel === 'test' ? `🧪 ТЕСТ · ${lang.toUpperCase()} · ${heading}` : heading,
+        description,
+        color: TIFFANY,
+      }, false);
+      return error ? json({ error }, 502) : json({ sent: true, channel });
+    } catch {
+      return json({ error: 'Не удалось подтвердить отправку. Проверьте канал Discord перед повтором.' }, 502);
+    }
   }
 
   const testRun = (staff && body.test === true) || lang === 'test' || !!settings?.discord_test_mode;
