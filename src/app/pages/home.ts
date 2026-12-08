@@ -108,27 +108,25 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
 
     @if (sponsors().length) {
       <section class="sponsors container" aria-labelledby="home-partners" reveal>
-        <div class="card partner-panel">
-          <h2 id="home-partners">{{ 'home.partners' | transloco }}</h2>
-          <ul class="logos">
-            @for (s of sponsors(); track s.id) {
-              <li>
-                <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [attr.aria-label]="s.name">
-                  <span class="partner-brand">
-                    @if (s.logo_url && !failedPartnerLogos().has(s.logo_url)) {
-                      <img [src]="s.logo_url" [alt]="s.name" [class.partner-banner]="s.logo_url === '/sponsors/active.jpg'"
-                        loading="lazy" decoding="async" (error)="hideFailedPartnerLogo(s.logo_url)" />
-                    } @else {
-                      <b>{{ s.name }}</b>
-                    }
-                  </span>
-                  @if (s.tier === 'general') { <span class="partner-role">{{ 'sponsor.general' | transloco }}</span> }
-                  @if (s.url) { <span class="partner-arrow" aria-hidden="true">↗</span> }
-                </a>
-              </li>
-            }
-          </ul>
-        </div>
+        <h2 class="display-lg" id="home-partners">{{ 'home.partners' | transloco }}</h2>
+        <ul class="logos">
+          @for (s of sponsors(); track s.id) {
+            <li>
+              <a class="card" [href]="s.url" target="_blank" rel="noopener" [attr.aria-label]="s.name">
+                <span class="partner-brand">
+                  @if (s.logo_url && !failedPartnerLogos().has(s.logo_url)) {
+                    <img [src]="s.logo_url" [alt]="s.name" [class.partner-banner]="s.logo_url === '/sponsors/active.jpg'"
+                      loading="lazy" decoding="async" (error)="hideFailedPartnerLogo(s.logo_url)" />
+                  } @else {
+                    <b>{{ s.name }}</b>
+                  }
+                </span>
+                @if (s.tier === 'general') { <span class="partner-role">{{ 'sponsor.general' | transloco }}</span> }
+                @if (s.url) { <span class="partner-arrow" aria-hidden="true">↗</span> }
+              </a>
+            </li>
+          }
+        </ul>
       </section>
     }
 
@@ -285,24 +283,11 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .more { display: inline-block; margin-top: 24px; }
 
     .season-leaders.with-partners { padding-bottom: clamp(24px, 4vw, 48px); }
-    .partner-panel {
-      display: grid;
-      gap: clamp(16px, 3vw, 24px);
-      padding: clamp(18px, 3vw, 32px);
-      border-color: color-mix(in srgb, var(--primary) 25%, var(--hairline));
-    }
-    .partner-panel h2 {
-      margin: 0;
-      padding-left: 14px;
-      border-left: 2px solid var(--primary);
-      font-size: clamp(24px, 3vw, 32px);
-      line-height: 1.15;
-      letter-spacing: -0.035em;
-    }
+    .sponsors h2 { margin: 0 0 clamp(20px, 3vw, 32px); }
     .logos {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
-      gap: 12px;
+      gap: 24px;
       list-style: none;
       margin: 0;
       padding: 0;
@@ -310,25 +295,21 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .logos li { display: flex; min-width: 0; }
     .logos a {
       position: relative;
+      isolation: isolate;
       display: grid;
       grid-template-rows: 1fr minmax(12px, auto);
       justify-items: center;
       align-items: center;
       flex: 1;
-      min-height: 132px;
+      min-height: 116px;
       min-width: 0;
-      padding: 20px clamp(10px, 2vw, 28px) 16px;
-      border: 1px solid var(--hairline-strong);
-      border-radius: var(--r-md);
-      background: var(--surface-2);
+      padding: 16px clamp(10px, 2vw, 24px) 12px;
       color: var(--ink);
       text-align: center;
       overflow-wrap: anywhere;
-      transition: border-color var(--fast), background-color var(--fast);
     }
-    .logos a.gen { border-color: color-mix(in srgb, var(--primary) 28%, var(--hairline)); }
-    .logos a[href]:hover, .logos a:focus-visible { border-color: var(--primary); background-color: var(--surface-3); }
-    .partner-brand { display: grid; place-items: center; width: min(100%, 220px); height: 66px; margin-block: 4px; }
+    .logos a[href]:hover, .logos a:focus-visible { border-color: var(--primary); background-color: var(--surface-2); }
+    .partner-brand { display: grid; place-items: center; width: min(100%, 200px); height: 56px; }
     .partner-brand b { font-size: clamp(15px, 2vw, 22px); line-height: 1.17; }
     .partner-role { color: var(--primary); font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
     .partner-arrow {
@@ -343,25 +324,18 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .logos img.partner-banner {
       position: absolute;
       inset: 0;
-      border-radius: inherit;
       object-fit: cover;
     }
-    .logos a:has(.partner-banner) {
-      overflow: hidden;
-      border-color: color-mix(in srgb, #ee302a 52%, var(--hairline));
-    }
+    .logos a:has(.partner-banner) { overflow: clip; }
     .logos a:has(.partner-banner) .partner-arrow {
       display: grid;
       place-items: center;
-      top: 8px;
-      right: 8px;
       width: 24px;
       height: 24px;
       border-radius: 50%;
       background: #130707d9;
       color: #fff;
     }
-    .logos a[href]:has(.partner-banner):is(:hover, :focus-visible) { border-color: #ff625a; }
     @media (max-width: 600px) {
       .logos { grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); gap: 8px; }
       .logos a { min-height: 108px; padding-block: 16px 12px; }
