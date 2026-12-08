@@ -121,13 +121,13 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
               <li>
                 <a [href]="s.url" target="_blank" rel="noopener" [class.gen]="s.tier === 'general'" [attr.aria-label]="s.name">
                   <span class="partner-brand">
-                    @if (s.tier === 'general') { <span class="partner-role">{{ 'sponsor.general' | transloco }}</span> }
-                    @if (s.logo_url) {
-                      <img [src]="s.logo_url" [alt]="s.name" loading="lazy" decoding="async" />
+                    @if (s.logo_url && !failedPartnerLogos().has(s.logo_url)) {
+                      <img [src]="s.logo_url" [alt]="s.name" loading="lazy" decoding="async" (error)="hideFailedPartnerLogo(s.logo_url)" />
                     } @else {
                       <b>{{ s.name }}</b>
                     }
                   </span>
+                  @if (s.tier === 'general') { <span class="partner-role">{{ 'sponsor.general' | transloco }}</span> }
                   @if (s.url) { <span class="partner-arrow" aria-hidden="true">↗</span> }
                 </a>
               </li>
@@ -317,9 +317,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     .season-leaders.with-partners { padding-bottom: clamp(24px, 4vw, 48px); }
     .partner-panel {
       display: grid;
-      grid-template-columns: minmax(170px, 1fr) minmax(0, 3fr);
-      align-items: center;
-      gap: 18px clamp(24px, 4vw, 48px);
+      gap: clamp(16px, 3vw, 24px);
       padding: clamp(18px, 3vw, 32px);
       border-color: color-mix(in srgb, var(--primary) 25%, var(--hairline));
       background: linear-gradient(110deg, color-mix(in srgb, var(--primary) 8%, var(--surface-1)), var(--surface-1) 65%);
@@ -334,7 +332,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     }
     .logos {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
       gap: 12px;
       list-style: none;
       margin: 0;
@@ -342,39 +340,42 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
     }
     .logos li { display: flex; min-width: 0; }
     .logos a {
-      display: flex;
+      position: relative;
+      display: grid;
+      grid-template-rows: 1fr minmax(12px, auto);
+      justify-items: center;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
       flex: 1;
-      min-height: 84px;
+      min-height: 132px;
       min-width: 0;
-      padding: 14px clamp(14px, 2vw, 24px);
+      padding: 20px clamp(10px, 2vw, 28px) 16px;
       border: 1px solid var(--hairline-strong);
       border-radius: var(--r-md);
       background: var(--surface-2);
       color: var(--ink);
+      text-align: center;
       overflow-wrap: anywhere;
       transition: border-color var(--fast), background-color var(--fast);
     }
     .logos a.gen { border-color: color-mix(in srgb, var(--primary) 28%, var(--hairline)); }
     .logos a[href]:hover, .logos a:focus-visible { border-color: var(--primary); background-color: var(--surface-3); }
-    .partner-brand { display: grid; min-width: 0; gap: 5px; }
-    .partner-brand b { font-size: clamp(17px, 2vw, 23px); line-height: 1.17; }
-    .partner-role { color: var(--primary); font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+    .partner-brand { display: grid; place-items: center; width: min(100%, 220px); height: 66px; margin-block: 4px; }
+    .partner-brand b { font-size: clamp(15px, 2vw, 22px); line-height: 1.17; }
+    .partner-role { color: var(--primary); font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
     .partner-arrow {
-      display: grid;
-      place-items: center;
-      flex: 0 0 34px;
-      height: 34px;
-      border: 1px solid var(--hairline-strong);
-      border-radius: 50%;
+      position: absolute;
+      top: 8px;
+      right: 12px;
       color: var(--ink-muted);
-      font-size: 17px;
+      font-size: 14px;
     }
     .logos a[href]:hover .partner-arrow, .logos a:focus-visible .partner-arrow { color: var(--primary); }
-    .logos img { display: block; width: auto; height: auto; max-width: min(175px, 100%); max-height: 38px; object-fit: contain; }
-    @media (max-width: 680px) { .partner-panel { grid-template-columns: minmax(0, 1fr); } }
+    .logos img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+    @media (max-width: 600px) {
+      .logos { grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); gap: 8px; }
+      .logos a { min-height: 108px; padding-block: 16px 12px; }
+      .partner-brand { height: 52px; }
+    }
     .sponsor img { height: 32px; width: auto; }
 
     .day { display: block; margin-top: 10px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--primary); }
@@ -400,6 +401,7 @@ export class Home implements OnInit {
   protected readonly teams = signal<TeamStanding[]>([]);
   protected readonly seasonTitle = signal('');
   protected readonly sponsors = signal<Sponsor[]>([]);
+  protected readonly failedPartnerLogos = signal<ReadonlySet<string>>(new Set());
   protected readonly general = computed(() => this.sponsors().find((s) => s.tier === 'general') ?? null);
   private readonly lang = signal(inject(TranslocoService).getActiveLang());
   private readonly destroy = inject(DestroyRef);
@@ -500,6 +502,10 @@ export class Home implements OnInit {
 
   protected initials(name: string) {
     return name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  }
+
+  protected hideFailedPartnerLogo(url: string) {
+    this.failedPartnerLogos.update((failed) => new Set([...failed, url]));
   }
 
   protected toDate(iso: string) {
