@@ -6,6 +6,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
 import { BracketTree, TreeBattle, TreePilot } from '../components/bracket-tree';
 import { LiveStage } from '../components/live-stage';
+import { DriveVideo } from '../components/drive-video';
 import { Loader } from '../components/loader';
 import { StageGroups } from '../components/stage-groups';
 import { qualStandings, Round } from '../scoring/scoring';
@@ -58,7 +59,7 @@ type Tab = 'results' | 'bracket' | 'qual';
 // Страница этапа для зрителей: итоги, живая сетка, квалификация
 @Component({
   selector: 'app-stage',
-  imports: [RouterLink, TranslocoPipe, DatePipe, BracketTree, LiveStage, Loader, StageGroups],
+  imports: [RouterLink, TranslocoPipe, DatePipe, BracketTree, LiveStage, Loader, StageGroups, DriveVideo],
   template: `
     @if (stage(); as s) {
       <section class="section container page-in">
@@ -105,7 +106,7 @@ type Tab = 'results' | 'bracket' | 'qual';
         @if (s.track_video_url) {
           <section class="track-video">
             <h2 class="h2">{{ 'stage.driveVideo' | transloco }}</h2>
-            <video class="drive-video" [src]="s.track_video_url" controls muted playsinline preload="metadata"></video>
+            <app-drive-video [url]="s.track_video_url" />
           </section>
         }
 
@@ -241,7 +242,6 @@ type Tab = 'results' | 'bracket' | 'qual';
     /* трасса и зоны: таблица в духе макета — строки критериев, колонки зон, итог подсвечен */
     .track { margin-top: 40px; display: grid; gap: 16px; }
     .track-video { margin-top: 36px; display: grid; gap: 14px; }
-    .drive-video { display: block; width: 100%; aspect-ratio: 21 / 9; object-fit: contain; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: #000; }
     .h2 { font-size: 22px; margin: 0; }
     .map { display: block; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--hairline); background: var(--surface-1); }
     .map, .map:hover { background-size: 0 0; }

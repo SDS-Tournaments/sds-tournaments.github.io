@@ -6,6 +6,7 @@ import { fromLocalInput, plusDay, STAGE_FLOW, STAGE_STATUS, toLocalInput } from 
 import { notify } from '../notify';
 import { compressImage } from '../image';
 import { AdminParticipants } from './participants';
+import { DriveVideo } from '../components/drive-video';
 import { AdminStageResults } from './stage-results';
 import { AdminStageRuns } from './stage-runs';
 import { betweenQualificationDays, daysUntilBattles } from '../qualification';
@@ -65,7 +66,7 @@ const CRITS: { key: Crit; label: string }[] = [
 
 @Component({
   selector: 'app-admin-stage',
-  imports: [FormsModule, RouterLink, AdminParticipants, AdminStageResults, AdminStageRuns],
+  imports: [FormsModule, RouterLink, AdminParticipants, AdminStageResults, AdminStageRuns, DriveVideo],
   template: `
     @if (st(); as st) {
       <a [routerLink]="['/admin/seasons', st.season_id]" class="back">← К сезону</a>
@@ -238,7 +239,7 @@ const CRITS: { key: Crit; label: string }[] = [
             <h3 class="h3">Видео проезда</h3>
             <p class="muted small">Загрузите MP4 с примерным проездом по траектории (до 50 МБ). На странице этапа видео будет без звука.</p>
             @if (st.track_video_url) {
-              <video class="video-preview" [src]="st.track_video_url" controls muted playsinline preload="metadata"></video>
+              <app-drive-video [url]="st.track_video_url" />
             }
             <div class="row">
               <label class="btn btn-secondary file">
@@ -303,7 +304,7 @@ const CRITS: { key: Crit; label: string }[] = [
     .cmap { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hairline); }
     .cmap .h3, .track-video .h3 { font-size: 15px; margin: 0; }
     .track-video { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hairline); }
-    .video-preview { display: block; width: 100%; max-width: 720px; aspect-ratio: 21 / 9; object-fit: contain; border-radius: var(--r-md); background: #000; }
+    app-drive-video { max-width: 720px; }
     .zones tfoot td.bad { color: var(--error); }
     .x { border: 0; background: none; color: var(--ink-subtle); cursor: pointer; font-size: 14px; padding: 6px; &:hover { color: var(--error); } }
     .small-note { font-size: 13px; }

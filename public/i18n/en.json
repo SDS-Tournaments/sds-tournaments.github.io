@@ -285,6 +285,7 @@
   "stage": {
     "track": "Track",
     "driveVideo": "Example trajectory run",
+    "playVideo": "Watch the run",
     "trackMap": "Track map",
     "zonesTotal": "Total",
     "customMapBadge": "Custom map",

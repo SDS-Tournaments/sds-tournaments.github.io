@@ -285,6 +285,7 @@
   "stage": {
     "track": "Трасса",
     "driveVideo": "Примерный проезд по траектории",
+    "playVideo": "Смотреть проезд",
     "trackMap": "Карта трассы",
     "zonesTotal": "Итого",
     "customMapBadge": "Кастомная карта",
