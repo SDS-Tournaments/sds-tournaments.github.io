@@ -7,7 +7,7 @@ import { hype, HYPE_STEPS, hypeX } from './hype';
 import { Bolt, makeBolt, pickSide } from './lightning';
 import { Auth, supabase } from '../auth';
 import { litePoll, SLOW_POLL_MS } from '../lite';
-import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection } from '../qualification';
+import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection, registrationRevision } from '../qualification';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** id маски молний: карточек на странице может быть несколько (UI kit) */
@@ -804,6 +804,7 @@ export class NextStage {
     this.savingDay.set(day);
     this.choiceMessage.set(null);
     const { error } = await supabase.rpc('choose_qualification_day', { p_stage: current.stageId, p_day: day });
+    if (!error) registrationRevision.update((v) => v + 1);
     const latest = this.currentSelection();
     if (latest?.stageId === current.stageId && latest.profileId === current.profileId) {
       if (!error) {

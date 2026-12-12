@@ -29,49 +29,61 @@ const SAVE_PAUSE_MS = 1000;
   template: `
     <section class="card stack">
       <header class="top">
-        <h2 class="h">Участники <span class="count mono">{{ total() }}</span></h2>
-        <div class="row">
-          <button class="btn btn-secondary" (click)="split(false)" [disabled]="busy() || !total()">По 10, по порядку регистрации</button>
-          <button class="btn btn-secondary" (click)="split(true)" [disabled]="busy() || !total()">🎲 Перемешать и по 10</button>
-          <button class="btn btn-ghost" (click)="addGroup()" [disabled]="busy()">+ Группа</button>
-          <button class="btn btn-ghost" (click)="addGroup(true)" [disabled]="busy()" title="Запасная группа для внештатных ситуаций — например, пилоты на другом сервере">+ Буфер</button>
-          <button class="btn btn-ghost" (click)="load()" [disabled]="busy()">↻ Обновить</button>
-        </div>
+        <h2 class="h">Участники <span class="count mono">{{ splitSchedule() ? dayCounts()[1] + dayCounts()[2] + withoutDay().length : total() }}</span></h2>
+        <button class="btn btn-ghost" (click)="load()" [disabled]="busy() || loading()">↻ Обновить</button>
       </header>
       @if (splitSchedule()) {
-        <div class="row" aria-label="Дни квалификации">
+        <div class="tabs" role="group" aria-label="Дни квалификации">
           @for (d of days; track d) {
-            <button type="button" class="btn" [class.btn-primary]="day() === d" [class.btn-secondary]="day() !== d" [attr.aria-pressed]="day() === d" [disabled]="busy()" (click)="selectDay(d)">
-              День {{ d }} · {{ dayCounts()[d] }}/{{ capacity() }}
+            <button type="button" [attr.aria-pressed]="tab() === d" [disabled]="busy() || loading()" (click)="selectDay(d)">
+              День {{ d }} <span class="mono">{{ dayCounts()[d] }}/{{ capacity() }}</span>
             </button>
           }
-          @if (canAssignRemaining() && withoutDay().length) {
-            <button type="button" class="btn btn-ghost" (click)="assignRemaining()" [disabled]="busy() || dirty()">Распределить без дня · {{ withoutDay().length }}</button>
-          }
+          <button type="button" [attr.aria-pressed]="tab() === 0" [disabled]="busy() || loading()" (click)="selectDay(0)">
+            Нераспределённые <span class="mono">{{ withoutDay().length }}</span>
+          </button>
         </div>
-        @if (withoutDay().length && canMoveDay()) {
-          <div class="group">
-            <h3>День пока не выбран</h3>
-            <ol>
-              @for (r of withoutDay(); track r.profile_id) {
-                <li class="pilot">
-                  <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
-                  <span class="who">{{ r.profile?.nickname }}</span>
-                  @if (canAssignRemaining()) {
-                    <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, 1)" [disabled]="busy() || dirty()">День 1</button>
-                  }
-                  <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, 2)" [disabled]="busy() || dirty()">День 2</button>
-                  <button class="x" title="Снять с этапа" (click)="withdraw(r)">✕</button>
-                </li>
-              }
-            </ol>
-          </div>
-        }
       }
+      @if (msg()) { <span role="status" [class]="ok() ? 'ok' : 'bad'">{{ msg() }}</span> }
+      @if (loading()) {
+        <p class="subtle">Загрузка участников…</p>
+      } @else if (loadFailed()) {
+        <p class="bad">Не удалось загрузить участников. Нажмите «Обновить».</p>
+      } @else if (tab() === 0) {
+        @if (canAssignRemaining() && withoutDay().length) {
+          <div class="row"><button type="button" class="btn btn-secondary" (click)="assignRemaining()" [disabled]="busy()">Распределить по дням</button></div>
+        }
+        <ol>
+          @for (r of withoutDay(); track r.profile_id) {
+            <li class="pilot pending">
+              <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
+              <span class="who">{{ r.profile?.nickname }}</span>
+              @for (d of days; track d) {
+                @if (canAssignRemaining() || (d === 2 && status() === 'qualifying' && activeDay() === 1)) {
+                  <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, d)" [disabled]="busy() || dayCounts()[d] >= capacity()">День {{ d }}</button>
+                }
+              }
+              <button class="x" title="Снять с этапа" [disabled]="busy()" (click)="withdraw(r)">✕</button>
+            </li>
+          } @empty {
+            <li class="subtle">Все пилоты распределены по дням.</li>
+          }
+        </ol>
+      } @else {
+      <div class="row">
+        <button class="btn btn-secondary" (click)="split(false)" [disabled]="busy() || !total()">По 10, по порядку регистрации</button>
+        <button class="btn btn-secondary" (click)="split(true)" [disabled]="busy() || !total()">🎲 Перемешать и по 10</button>
+        <button class="btn btn-ghost" (click)="addGroup()" [disabled]="busy()">+ Группа</button>
+        <button class="btn btn-ghost" (click)="addGroup(true)" [disabled]="busy()" title="Запасная группа для внештатных ситуаций">+ Буфер</button>
+      </div>
       @if (canCheckIn()) {
         <div class="checkin">
           <span>Подтвердили участие: <b class="mono">{{ confirmedCount() }}</b> из {{ total() }} · <span class="subtle">{{ checkinNote() }}</span></span>
-          <button class="btn btn-primary" (click)="closeAndRebuild()" [disabled]="busy() || !total()">{{ closed() ? 'Перестроить группы ещё раз' : 'Закрыть подтверждение и перестроить группы' }}</button>
+          @if (!opened() && !closed()) {
+            <button class="btn btn-primary" (click)="openCheckin()" [disabled]="busy()">Открыть подтверждение{{ splitSchedule() ? ' · День ' + day() : '' }}</button>
+          } @else {
+            <button class="btn btn-primary" (click)="closeAndRebuild()" [disabled]="busy() || !total()">{{ closed() ? 'Перестроить группы ещё раз' : 'Закрыть подтверждение и перестроить группы' }}</button>
+          }
         </div>
       }
       <p class="muted small">Перетаскивайте пилотов между группами и внутри группы — это порядок выезда в квалификации. Группы двигаются стрелками ▲▼. Буфер — запасная группа со своим названием (например, «EN сервер»): едет там, где стоит в списке. Не забудьте сохранить.</p>
@@ -141,7 +153,6 @@ const SAVE_PAUSE_MS = 1000;
 
       <div class="row">
         <button class="btn btn-primary" (click)="save()" [disabled]="busy() || !dirty()">Сохранить очередь</button>
-        @if (msg()) { <span [class]="ok() ? 'ok' : 'bad'">{{ msg() }}</span> }
         @if (dev) {
           <span class="testzone">
             <button class="btn btn-ghost" (click)="testPilots('create')" [disabled]="busy()">+ 24 тестовых пилота</button>
@@ -150,6 +161,7 @@ const SAVE_PAUSE_MS = 1000;
           </span>
         }
       </div>
+      }
     </section>
   `,
   styles: `
@@ -160,6 +172,12 @@ const SAVE_PAUSE_MS = 1000;
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .small { font-size: 14px; margin: 0; }
     .groups { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--hairline); }
+    .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 12px; font: 600 14px var(--font); color: var(--ink-muted); cursor: pointer; }
+    .tabs button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); }
+    .tabs button:hover { color: var(--ink); }
+    .tabs .mono { margin-left: 6px; font-size: 13px; }
+    .pilot.pending { grid-template-columns: 36px minmax(0, 1fr) repeat(3, auto); overflow-wrap: anywhere; }
     .checkin { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1px solid var(--primary); border-radius: var(--r-md); background: var(--primary-soft); }
     .checkin b { color: var(--primary); }
     .group {
@@ -217,7 +235,11 @@ export class AdminParticipants implements OnInit, OnChanges {
   readonly activeDay = input(1);
   readonly stageStatus = input('');
   protected readonly days = [1, 2] as const;
-  protected readonly day = signal<QualificationDay>(1);
+  protected readonly tab = signal<QualificationDay | 0>(1);
+  protected readonly day = computed<QualificationDay>(() => this.tab() || 1);
+  protected readonly loading = signal(false);
+  protected readonly loadFailed = signal(false);
+  private loadVersion = 0;
   protected readonly dayCounts = signal({ 1: 0, 2: 0 });
   protected readonly capacity = signal(0);
   protected readonly withoutDay = signal<Reg[]>([]);
@@ -238,7 +260,7 @@ export class AdminParticipants implements OnInit, OnChanges {
   protected readonly total = signal(0);
   protected readonly status = signal('');
   protected readonly closed = signal(false);
-  private readonly startsAt = signal<string | null>(null);
+  protected readonly opened = signal(false);
   /** кто нажал «Я буду» или кого отметил админ */
   protected readonly checked = signal(new Set<string>());
   protected readonly confirmedCount = computed(() => [...this.unassigned(), ...this.groups().flat()].filter((r) => r.status === 'registered' && this.checked().has(r.profile_id)).length);
@@ -253,18 +275,19 @@ export class AdminParticipants implements OnInit, OnChanges {
 
   ngOnInit() {
     // только галочки — опрос не трогает группы, которые админ может сейчас перетаскивать
-    this.destroy.onDestroy(litePoll(() => this.canCheckIn() && this.loadChecks(), 15_000));
+    this.destroy.onDestroy(litePoll(() => this.tab() && !this.loading() && !this.busy() && this.canCheckIn() && this.loadChecks(), 15_000));
   }
 
   ngOnChanges(changes: SimpleChanges) {
-    if (changes['activeDay'] || changes['stageId']) this.day.set(this.activeDay() === 2 ? 2 : 1);
-    if (!this.splitSchedule()) this.day.set(1);
+    if (changes['activeDay'] || changes['stageId']) this.tab.set(this.activeDay() === 2 ? 2 : 1);
+    if (!this.splitSchedule()) this.tab.set(1);
     void this.load();
   }
 
-  protected async selectDay(day: QualificationDay) {
-    if (day === this.day() || (this.dirty() && !confirm('Переключить день без сохранения очереди?'))) return;
-    this.day.set(day);
+  protected async selectDay(day: QualificationDay | 0) {
+    if (day === this.tab() || (this.dirty() && !confirm('Переключить день без сохранения очереди?'))) return;
+    this.msg.set(null);
+    this.tab.set(day);
     await this.load();
   }
 
@@ -288,14 +311,29 @@ export class AdminParticipants implements OnInit, OnChanges {
   }
 
   private async loadChecks() {
+    const version = this.loadVersion;
     const { data } = await supabase.from('stage_checkins').select('profile_id').eq('stage_id', this.stageId());
-    if (data) this.checked.set(new Set(data.map((c) => c.profile_id)));
+    if (!data || version !== this.loadVersion) return false;
+    this.checked.set(new Set(data.map((c) => c.profile_id)));
+    return true;
   }
 
   protected checkinNote() {
     if (this.closed()) return 'закрыто';
-    const at = this.startsAt();
-    return at && Date.now() >= Date.parse(at) - 3_600_000 ? 'открыто, пилоты нажимают «Я буду»' : 'откроется за час до старта';
+    return this.opened() ? 'открыто, пилоты нажимают «Я буду»' : 'ещё не открыто';
+  }
+
+  protected async openCheckin() {
+    const second = this.day() === 2;
+    this.busy.set(true);
+    const { data, error } = await supabase.from('stages')
+      .update(second ? { checkin_open_day2: true } : { checkin_open: true })
+      .eq('id', this.stageId()).select('checkin_open, checkin_open_day2').single();
+    this.busy.set(false);
+    if (error) return this.note(error.message, false);
+    this.opened.set(second ? data.checkin_open_day2 : data.checkin_open);
+    if (!this.opened()) return this.note('Окно уже закрыто или день начался. Обновите список.', false);
+    this.note('Подтверждение открыто. Анонс можно отправить в разделе Discord.', true);
   }
 
   async toggleCheck(r: Reg) {
@@ -312,11 +350,13 @@ export class AdminParticipants implements OnInit, OnChanges {
   /** Подтвердившие занимают первые группы, остальные — за ними; буферы не меняются */
   async closeAndRebuild() {
     if (this.dirty()) return this.note('Сначала сохраните очередь или нажмите «Обновить»', false);
-    await this.load();
+    if (!(await this.load()) || !this.canCheckIn()) return;
     const pilots = [...this.groups().flat(), ...this.unassigned()].map((r) => r.profile_id);
     if (!pilots.length) return;
+    const selectedDay = this.day();
     const { count, error: e0 } = await supabase.from('qual_runs').select('profile_id', { count: 'exact', head: true }).eq('stage_id', this.stageId()).in('profile_id', pilots);
     if (e0) return this.note(e0.message, false);
+    if (this.tab() !== selectedDay || this.loading() || this.busy() || this.dirty()) return;
     if (count) return this.note('Уже есть оценки — перестраивать группы нельзя', false);
     if (!confirm(`Закрыть подтверждение и перестроить группы?\n\nПодтвердили: ${this.confirmedCount()} из ${this.total()}. Они займут первые группы, остальные пойдут за ними. Буферы не изменятся. В Discord уйдёт сообщение.`)) return;
     this.busy.set(true);
@@ -325,12 +365,19 @@ export class AdminParticipants implements OnInit, OnChanges {
       this.busy.set(false);
       return this.note(error.message, false);
     }
-    this.closed.set(true);
+    if (!(await this.load())) {
+      this.busy.set(false);
+      return;
+    }
+    if (!this.closed() || !this.canCheckIn() || this.tab() !== selectedDay) {
+      this.busy.set(false);
+      return this.note('Состояние этапа изменилось. Проверьте очередь.', false);
+    }
     const current = [...this.groups().filter((_, i) => !this.meta()[i]?.buffer).flat(), ...this.unassigned()];
     this.arrange(confirmedFirst(current, (r) => r.status === 'registered' && this.checked().has(r.profile_id)));
     if (!(await this.save())) return;
     notify('groups_ready', this.stageId(), this.day());
-    this.note('Группы перестроены, сообщение ушло в Discord', true);
+    this.note('Группы перестроены. Запрос на отправку в Discord передан.', true);
   }
 
   async restore(r: Reg) {
@@ -349,6 +396,18 @@ export class AdminParticipants implements OnInit, OnChanges {
   }
 
   async load() {
+    const version = ++this.loadVersion;
+    this.loading.set(true);
+    try {
+      const loaded = await this.loadParticipants(version);
+      if (version === this.loadVersion) this.loadFailed.set(!loaded);
+      return loaded;
+    } finally {
+      if (version === this.loadVersion) this.loading.set(false);
+    }
+  }
+
+  private async loadParticipants(version: number) {
     const { data, error } = await supabase
       .from('registrations')
       .select('profile_id, qual_day, group_no, queue_order, status, created_at, profile:profiles(nickname, start_number, avatar_url), team:teams(name)')
@@ -358,8 +417,9 @@ export class AdminParticipants implements OnInit, OnChanges {
       .order('created_at');
     if (error) return this.note(error.message, false);
     const { data: st, error: stageError } = await supabase.from('stages')
-      .select('group_meta, group_meta_day2, status, qual_day1_done, checkin_closed, checkin_closed_day2, starts_at, qual_day2_at')
+      .select('group_meta, group_meta_day2, status, qual_day1_done, checkin_closed, checkin_closed_day2, checkin_open, checkin_open_day2, qual_day2_at')
       .eq('id', this.stageId()).single();
+    if (version !== this.loadVersion) return false;
     if (stageError) return this.note(stageError.message, false);
     const day = this.day();
     const all = data as unknown as Reg[];
@@ -372,9 +432,10 @@ export class AdminParticipants implements OnInit, OnChanges {
     this.status.set(st.status);
     this.firstDayDone.set(st.qual_day1_done);
     this.closed.set(day === 2 ? st.checkin_closed_day2 : st.checkin_closed);
-    this.startsAt.set(day === 2 ? st.qual_day2_at : st.starts_at);
-    await this.loadChecks();
+    this.opened.set(day === 2 ? st.checkin_open_day2 : st.checkin_open);
+    if (!(await this.loadChecks())) return this.note('Не удалось получить подтверждения. Обновите список.', false);
     const { data: dc } = await supabase.from('pilot_contacts').select('profile_id, discord').in('profile_id', all.map((r) => r.profile_id));
+    if (version !== this.loadVersion) return false;
     this.discord.set(new Map((dc ?? []).map((c) => [c.profile_id, c.discord])));
     const max = Math.max(0, ...rows.map((r) => r.group_no ?? 0));
     const meta = qualificationGroupMeta(st, day);
@@ -384,6 +445,7 @@ export class AdminParticipants implements OnInit, OnChanges {
     this.unassigned.set(rows.filter((r) => !r.group_no));
     this.total.set(rows.filter((r) => r.status === 'registered').length);
     this.dirty.set(false);
+    return true;
   }
 
   /** по 10 раскладываются все, кроме буферов — они остаются как есть, в конце */

@@ -1,6 +1,33 @@
-import { betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationChoices, qualificationGroupMeta } from './qualification';
+import { openCheckinDay, betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationChoices, qualificationGroupMeta } from './qualification';
 
 describe('квалификация в два дня', () => {
+  const window = {
+    status: 'registration', starts_at: '2026-01-01', qual_day2_at: '2026-01-02', qualifying_day: 1,
+    checkin_open: false, checkin_open_day2: false, checkin_closed: false, checkin_closed_day2: false,
+  };
+
+  it('открывает подтверждение только по команде штаба и только для выбранного дня', () => {
+    expect(openCheckinDay(window, 1)).toBeNull();
+    const first = { ...window, checkin_open: true };
+    expect(openCheckinDay(first, null)).toBeNull();
+    expect(openCheckinDay(first, 1)).toBe(1);
+    expect(openCheckinDay(first, 2)).toBeNull();
+    expect(openCheckinDay({ ...first, checkin_closed: true }, 1)).toBeNull();
+    expect(openCheckinDay({ ...first, qual_day2_at: null }, null)).toBe(1);
+  });
+
+  it('разрешает второй день во время первого и в перерыве, до старта второго', () => {
+    const both = { ...window, checkin_open: true, checkin_open_day2: true };
+    expect(openCheckinDay(both, 2)).toBe(2);
+    const live = { ...both, status: 'qualifying' };
+    expect(openCheckinDay(live, 1)).toBeNull();
+    expect(openCheckinDay(live, 2)).toBe(2);
+    expect(openCheckinDay({ ...live, qual_day1_done: true }, 2)).toBe(2);
+    expect(openCheckinDay({ ...live, checkin_closed_day2: true }, 2)).toBeNull();
+    expect(openCheckinDay({ ...live, qualifying_day: 2 }, 2)).toBeNull();
+    expect(openCheckinDay({ ...live, status: 'qual_done' }, 2)).toBeNull();
+  });
+
   it('считает места по всем записавшимся с округлением вниз и буфером', () => {
     expect([100, 101, 102].map(qualificationCapacity)).toEqual([55, 55, 56]);
   });

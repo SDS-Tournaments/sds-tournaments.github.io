@@ -3,7 +3,7 @@ import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@a
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { supabase } from '../auth';
 import { Loader } from './loader';
-import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection } from '../qualification';
+import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection, registrationRevision } from '../qualification';
 import { litePoll, SLOW_POLL_MS } from '../lite';
 
 interface OpenStage extends QualificationSelection {
@@ -355,6 +355,7 @@ export class StageSignup implements OnInit {
     this.busy.set(true);
     this.error.set(null);
     const { error } = await supabase.rpc('choose_qualification_day', { p_stage: s.id, p_day: day });
+    if (!error) registrationRevision.update((v) => v + 1);
     await this.load();
     this.busy.set(false);
     if (error) {
@@ -378,6 +379,7 @@ export class StageSignup implements OnInit {
     this.busy.set(false);
     if (error) return this.error.set(error.message);
     await this.load();
+    registrationRevision.update((v) => v + 1);
     this.changed.emit();
   }
 }

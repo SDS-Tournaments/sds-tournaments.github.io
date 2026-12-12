@@ -28,7 +28,7 @@
 | `pilot_contacts` (0019) | profile_id, discord (2–64), updated_at | **сам и штаб** / сам или admin. Ник Discord — приватный, поэтому не в profiles |
 | `seasons` | number, title, status, qual_points, battle_points (jsonb, RDS 2024), team_counted=3, champion_pilot_id/team_id | все (кроме draft) / admin |
 | `stages` | season_id, ord, **track_map_url**, **zones** [{name, line, angle, style}] (0021), title_ru/en, description_ru/en, track, **starts_at** (день 1, квала), **battles_at** (день 2, Top 32), status, weights {angle,style,line} (сумма 100), judges, bracket_size (auto/32/16/8), warmup (0023), **group_meta** [{buffer, name}] по номеру группы (0025), **reg_closed** — регистрация закрыта, статус тот же (0028), **off_air** — не в эфире, без LIVE (0031), **checkin_closed**, **checkin_notified_at** — подтверждение участия (0032), **custom_map_name** / **custom_map_url** — кастомная карта этапа, legacy-ссылка на скачивание (0034); **custom_map_yandex_url** / **custom_map_google_url** — ссылки на Яндекс.Диск и Google Drive (0038); **track_video_url** — видео примерного проезда (MP4, 0035), sponsor_id, twitch_channel | все (0006) / staff |
-| `stage_checkins` | (stage_id, profile_id), created_at — нажал «Я буду»; **не в Realtime** | свои и staff / пилот сам: записан и окно открыто (за час до старта, этап в «Регистрации», не закрыто), staff — всегда |
+| `stage_checkins` | (stage_id, profile_id), created_at — нажал «Я буду»; **не в Realtime** | свои и staff / пилот сам: записан и окно открыто (штаб открыл подтверждение для выбранного дня, этот день ещё не начался), staff — всегда |
 | `registrations` | (stage_id, profile_id), team_id (снимок), group_no, queue_order (double precision с 0032: возврат опоздавшего — одна строка с дробным местом), status | все / пилот сам (insert и повторная запись — пока этап в «Регистрации» и не `reg_closed`; отмена — пока в «Регистрации») или staff |
 | `qual_runs` | stage_id, profile_id, attempt 0–2 (0 — прогрев), angle/style/line (шаг 0.5), spin, **fail** (spin/crash/straight/offtrack, 0014), total (generated: spin → 0) | все / staff |
 | `battles` | stage_id, round, slot, leader_id, chaser_id, winner_id, omt_count 0–2, status, result, decided_at | все / staff |
@@ -109,6 +109,7 @@
 | 0039 | Второй день квалификации и отдельные группы/подтверждение, выбор дня и лимит мест, переход между днями и запуск парных |
 | 0040 | Пункт 2.1 регламента на RU/EN: две зачётные попытки, прогрев по решению организаторов, формат объявляется на брифинге |
 | 0041 | Логотип CarX Technologies и карточка Active со ссылкой на Discord |
+| 0042 | Ручное открытие подтверждения каждого дня, проверка выбранного дня при записи, отключение почасового анонса |
 | 0024 | Общий пульт судей: `judge_marks` (черновые баллы/голоса, PK stage+target+crit; target `q:<pilot>:<attempt>` / `b:<battle>:<try>`), `judge_live` (общий выбор пилота), только штаб, Realtime |
 | 0021 | Трасса этапа: `stages.track_map_url`, `stages.zones` (jsonb), бакет `tracks` (пишет штаб) |
 
@@ -121,5 +122,5 @@
 
 - `stages.starts_at` — первый день, `qual_day2_at` — второй день, `battles_at` — парные. Пустое `qual_day2_at` означает обычный этап с одним днём квалификации. `qualifying_day` задаёт текущую очередь, `qual_day1_done` отмечает перерыв, `group_meta_day2` хранит настройки групп второго дня.
 - `registrations.qual_day` — единственный выбранный день. У существующих регистраций он пуст до выбора или распределения штабом. Смена дня очищает группу, место в очереди и подтверждение. Лимит на день — целая часть от половины всех неснятых записей плюс пять. Неявка в первый день не уменьшает лимит второго. Запись выбора сериализуется блокировкой строки этапа. Снятие пилота пересчитывает число свободных мест без отмены уже сделанных выборов.
-- Первый и второй день подтверждаются через `stage_checkins`; время и доступ определяются по выбранному дню. Флаг закрытия и метка рассылки у второго дня отдельные. Таймер передаёт номер дня в `discord-notify`.
+- Первый и второй день подтверждаются через `stage_checkins`; время и доступ определяются по выбранному дню. Штаб управляет флагами `checkin_open` и `checkin_open_day2`. Пилот подтверждает и отменяет через `set_qualification_checkin`. Задача cron с 0042 только чистит журнал.
 - Оценки по-прежнему хранятся на уровне этапа. Новая попытка доступна пилоту активного дня. `start_split_battles` строит сетку и переключает статус в одной транзакции после завершения обоих дней.

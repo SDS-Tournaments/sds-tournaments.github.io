@@ -9,7 +9,7 @@ type Stage = { id: number; title_ru: string; status: string };
 const RUN_ALL: { type: string; label: string }[] = [
   { type: 'registration', label: 'Открыта регистрация' },
   { type: 'schedule', label: 'Расписание и формат квалификации' },
-  { type: 'checkin_open', label: 'Подтвердите участие (за час до старта)' },
+  { type: 'checkin_open', label: 'Подтвердите участие' },
   { type: 'groups_ready', label: 'Группы квалификации готовы' },
   { type: 'stage_start', label: 'LIVE — этап начался' },
   { type: 'groups', label: 'Группа едет / готовится' },

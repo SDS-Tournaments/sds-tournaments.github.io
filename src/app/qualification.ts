@@ -1,6 +1,24 @@
+import { signal } from '@angular/core';
 import { GroupMeta } from './groups';
 
 export type QualificationDay = 1 | 2;
+
+export const registrationRevision = signal(0);
+
+export function openCheckinDay(stage: QualificationSchedule & {
+  status: string;
+  checkin_open: boolean;
+  checkin_open_day2: boolean;
+  checkin_closed: boolean;
+  checkin_closed_day2: boolean;
+}, selected: number | null): QualificationDay | null {
+  if (stage.qual_day2_at && selected === 2) {
+    return stage.qualifying_day === 1 && ['registration', 'qualifying'].includes(stage.status)
+      && stage.checkin_open_day2 && !stage.checkin_closed_day2 ? 2 : null;
+  }
+  if (stage.qual_day2_at && selected !== 1) return null;
+  return stage.status === 'registration' && stage.checkin_open && !stage.checkin_closed ? 1 : null;
+}
 
 export interface QualificationRegistration {
   profile_id: string;
