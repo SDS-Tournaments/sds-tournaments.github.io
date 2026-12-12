@@ -3,6 +3,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Auth, supabase } from '../auth';
+import { canAssignQualificationDay, QualificationDay } from '../qualification';
 import { STAGE_STATUS } from './labels';
 import { Legacy } from '../scoring/scoring';
 import { CARS } from '../catalog';
@@ -31,6 +32,21 @@ interface Sanction {
   reason: string;
   created_at: string;
   stage: { title_ru: string } | null;
+}
+
+interface SignupStage {
+  id: number;
+  title_ru: string;
+  status: string;
+  starts_at: string | null;
+  qual_day2_at: string | null;
+  qualifying_day: number;
+  qual_day1_done: boolean;
+}
+
+interface PilotRegistration {
+  status: string;
+  qual_day: number | null;
 }
 
 const TYPE: Record<Sanction['type'], string> = { warning: 'Предупреждение', dq: 'Дисквалификация с этапа', ban: 'Бан на турниры SDS' };
@@ -66,7 +82,7 @@ const TYPE: Record<Sanction['type'], string> = { warning: 'Предупрежд�
               <option value="admin">Организатор</option>
             </select>
             <button class="btn btn-ghost" (click)="open.set(open() === p.id ? null : p.id)">{{ open() === p.id ? 'Скрыть' : 'Санкции' }}</button>
-            @if (isAdmin()) { <button class="btn btn-ghost" (click)="editPilot(p)">{{ editFor() === p.id ? 'Скрыть' : 'Изменить' }}</button> }
+            @if (isAdmin()) { <button class="btn btn-ghost" [disabled]="busy()" (click)="editPilot(p)">{{ editFor() === p.id ? 'Скрыть' : 'Изменить' }}</button> }
             @if (isAdmin()) { <button class="btn btn-ghost" (click)="editLegacy(p)">{{ legacyFor() === p.id ? 'Скрыть' : 'До сайта' }}</button> }
             @if (isAdmin() && p.role === 'pilot') { <button class="btn btn-ghost danger" (click)="remove(p)" [disabled]="busy()" title="Удалить пилота">Удалить</button> }
           </div>
@@ -98,19 +114,47 @@ const TYPE: Record<Sanction['type'], string> = { warning: 'Предупрежд�
               </div>
               <div class="regs">
                 <p class="lbl">Запись на этапы</p>
-                @for (s of openStages(); track s.id) {
-                  @let st = regOf(s.id);
-                  <div class="reg">
-                    <span>{{ s.title_ru }} <span class="subtle">· {{ stageStatus[s.status] }}</span></span>
-                    @if (st === 'registered') {
-                      <span class="badge">записан</span>
-                      <button class="btn btn-ghost danger" (click)="unregister(p, s)" [disabled]="busy()">Снять</button>
-                    } @else {
-                      @if (st === 'dq') { <span class="badge ban">DQ</span> }
-                      <button class="btn btn-ghost" (click)="register(p, s)" [disabled]="busy()">Записать</button>
-                    }
-                  </div>
-                } @empty { <p class="subtle">Нет этапов с открытой регистрацией или идущих.</p> }
+                @if (registrationNote()) {
+                  <span role="status" [class]="ok() ? 'ok' : 'bad'">{{ registrationNote() }}</span>
+                }
+                @if (regsLoading()) {
+                  <span class="subtle">Загрузка записей…</span>
+                } @else if (regsError()) {
+                  <button class="btn btn-ghost" (click)="loadPilotRegs(p.id)">Повторить загрузку записей</button>
+                } @else {
+                  @for (s of openStages(); track s.id) {
+                    @let reg = regOf(s.id);
+                    @let entered = reg?.status === 'registered';
+                    <div class="reg">
+                      <span>{{ s.title_ru }} <span class="subtle">· {{ stageStatus[s.status] }}</span></span>
+                      @if (reg?.status === 'dq') {
+                        <span class="badge ban">DQ</span>
+                      } @else {
+                        @if (reg?.status === 'no_show') { <span class="badge warn">Неявка</span> }
+                        @if (s.qual_day2_at) {
+                          <div class="day-options" role="group" [attr.aria-label]="'Квалификация · ' + s.title_ru">
+                            @for (d of days; track d) {
+                              @let selected = entered && reg?.qual_day === d;
+                              <button type="button" class="day" [attr.aria-pressed]="selected"
+                                [disabled]="busy() || selected || !canAssignDay(s, d)" (click)="register(p, s, d)">
+                                <b>{{ selected ? '✓ ' : '' }}День {{ d }}</b>
+                                <span class="mono">{{ (d === 1 ? s.starts_at : s.qual_day2_at) | date: 'dd.MM · HH:mm' }}</span>
+                                <span>{{ selected ? 'Записан' : !canAssignDay(s, d) ? 'Завершён' : entered && reg?.qual_day ? 'Перенести' : 'Записать' }}</span>
+                              </button>
+                            }
+                          </div>
+                        } @else if (entered) {
+                          <span class="badge">записан</span>
+                        } @else {
+                          <button class="btn btn-ghost" (click)="register(p, s)" [disabled]="busy()">Записать</button>
+                        }
+                        @if (entered) {
+                          <button class="btn btn-ghost danger" (click)="unregister(p, s)" [disabled]="busy()">Снять</button>
+                        }
+                      }
+                    </div>
+                  } @empty { <p class="subtle">Нет этапов с открытой регистрацией или идущих.</p> }
+                }
               </div>
             </div>
           }
@@ -222,6 +266,13 @@ const TYPE: Record<Sanction['type'], string> = { warning: 'Предупрежд�
     .regs { display: grid; gap: 6px; }
     .regs .lbl { margin: 0; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-subtle); }
     .reg { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .day-options { display: flex; flex-wrap: wrap; gap: 8px; }
+    .day { display: grid; text-align: left; gap: 4px; padding: 10px 12px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); color: var(--ink); background: var(--surface-2); cursor: pointer; font: 14px var(--font); }
+    .day span { font-size: 12px; color: var(--primary); }
+    .day .mono { color: var(--ink-muted); }
+    .day:hover:enabled, .day[aria-pressed=true] { border-color: var(--primary); background: var(--primary-soft); }
+    .day:disabled { cursor: default; }
+    .day:disabled[aria-pressed=false] { opacity: .55; }
     .legacy { display: grid; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline); }
     .lh { margin: 0; font-size: 13px; }
     .lg { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -238,7 +289,7 @@ export class AdminPilots implements OnInit {
   protected readonly sanctions = signal<Sanction[]>([]);
   /** ник Discord пилота (pilot_contacts) */
   protected readonly discord = signal(new Map<string, string>());
-  protected readonly stages = signal<{ id: number; title_ru: string; status: string }[]>([]);
+  protected readonly stages = signal<SignupStage[]>([]);
   /** записать вручную можно на этап с регистрацией или уже идущий (до парных) */
   protected readonly openStages = computed(() => this.stages().filter((s) => ['registration', 'qualifying', 'qual_done'].includes(s.status)));
   protected readonly stageStatus = STAGE_STATUS;
@@ -264,7 +315,7 @@ export class AdminPilots implements OnInit {
     const [p, s, st, dc] = await Promise.all([
       supabase.from('profiles').select('*').order('nickname'),
       supabase.from('sanctions').select('id, profile_id, type, reason, created_at, stage:stages(title_ru)').order('created_at', { ascending: false }),
-      supabase.from('stages').select('id, title_ru, status').order('id', { ascending: false }),
+      supabase.from('stages').select('id, title_ru, status, starts_at, qual_day2_at, qualifying_day, qual_day1_done').order('id', { ascending: false }),
       supabase.from('pilot_contacts').select('profile_id, discord'),
     ]);
     this.discord.set(new Map((dc.data ?? []).map((c) => [c.profile_id, c.discord])));
@@ -337,8 +388,12 @@ export class AdminPilots implements OnInit {
   // ── правка пилота: ник, Discord, машина, аватар, запись на этап ──
   protected readonly editFor = signal<string | null>(null);
   protected ed = { nickname: '', discord: '', car: '' };
-  /** статус записи пилота по этапам (stage_id → registered / withdrawn / dq) */
-  private readonly pilotRegs = signal(new Map<number, string>());
+  protected readonly days = [1, 2] as const;
+  protected readonly canAssignDay = canAssignQualificationDay;
+  protected readonly registrationNote = signal('');
+  protected readonly regsLoading = signal(false);
+  protected readonly regsError = signal(false);
+  private readonly pilotRegs = signal(new Map<number, PilotRegistration>());
   protected regOf(stageId: number) {
     return this.pilotRegs().get(stageId);
   }
@@ -346,12 +401,18 @@ export class AdminPilots implements OnInit {
   async editPilot(p: Pilot) {
     if (this.editFor() === p.id) return this.editFor.set(null);
     this.ed = { nickname: p.nickname, discord: this.discord().get(p.id) ?? '', car: p.car ?? '' };
+    this.registrationNote.set('');
     this.editFor.set(p.id);
     await this.loadPilotRegs(p.id);
   }
-  private async loadPilotRegs(id: string) {
-    const { data } = await supabase.from('registrations').select('stage_id, status').eq('profile_id', id);
-    this.pilotRegs.set(new Map((data ?? []).map((r) => [r.stage_id, r.status])));
+  protected async loadPilotRegs(id: string) {
+    if (this.editFor() !== id) return;
+    this.regsLoading.set(true);
+    const { data, error } = await supabase.from('registrations').select('stage_id, status, qual_day').eq('profile_id', id);
+    if (this.editFor() !== id) return;
+    this.regsLoading.set(false);
+    this.regsError.set(!!error);
+    this.pilotRegs.set(new Map((data ?? []).map((r) => [r.stage_id, r])));
   }
 
   saveNick(p: Pilot) {
@@ -395,15 +456,35 @@ export class AdminPilots implements OnInit {
   }
 
   /** штаб записывает без проверок Steam / номера / Discord (prepare_registration) */
-  async register(p: Pilot, s: { id: number; title_ru: string }) {
-    if (!p.start_number && !confirm(`У ${p.nickname} нет стартового номера. Всё равно записать?`)) return;
-    await this.run(
-      supabase.from('registrations').upsert({ stage_id: s.id, profile_id: p.id, status: 'registered' }, { onConflict: 'stage_id,profile_id' }),
-      `${p.nickname} записан на «${s.title_ru}». Если группы уже разбиты — добавьте его в группу на странице этапа.`,
-    );
+  async register(p: Pilot, s: SignupStage, day: QualificationDay | null = null) {
+    const reg = this.regOf(s.id);
+    if (this.busy() || this.regsLoading() || this.regsError() || reg?.status === 'dq') return;
+    if (s.qual_day2_at && (!day || !canAssignQualificationDay(s, day))) return;
+    if (reg?.status === 'registered' && reg.qual_day === day) return;
+    if (!p.start_number && !confirm('У ' + p.nickname + ' нет стартового номера. Всё равно записать?')) return;
+    if (reg?.qual_day && reg.qual_day !== day &&
+      !confirm('Перенести ' + p.nickname + ' в день ' + day + '? Место в группе и подтверждение участия сбросятся.')) return;
+    const key = { stage_id: s.id, profile_id: p.id };
+    const values = { status: 'registered', qual_day: day };
+    const table = supabase.from('registrations');
+    let query;
+    if (reg) {
+      // Не перезаписываем более свежую запись другого организатора или самого пилота.
+      const update = table.update(values).match(key).eq('status', reg.status);
+      query = reg.qual_day === null ? update.is('qual_day', null) : update.eq('qual_day', reg.qual_day);
+    } else {
+      query = table.insert({ ...key, ...values });
+    }
+    this.busy.set(true);
+    const { data, error } = await query.select('stage_id').maybeSingle();
+    this.ok.set(!!data && !error);
+    this.registrationNote.set(error?.code === '23505' || (!error && !data) ? 'Запись изменилась. Проверьте день ещё раз.' :
+      error?.message ?? p.nickname + ' записан на «' + s.title_ru + '»' + (day ? ', день ' + day : '') + '. Проверьте группу на странице этапа.');
     await this.loadPilotRegs(p.id);
+    this.busy.set(false);
   }
   async unregister(p: Pilot, s: { id: number; title_ru: string }) {
+    this.registrationNote.set('');
     if (!confirm(`Снять ${p.nickname} с этапа «${s.title_ru}»?`)) return;
     await this.run(
       supabase.from('registrations').update({ status: 'withdrawn', group_no: null, queue_order: null }).match({ stage_id: s.id, profile_id: p.id }),

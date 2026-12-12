@@ -6,7 +6,7 @@ import { litePoll } from '../lite';
 import { notify } from '../notify';
 import { assignGroups } from '../scoring/scoring';
 import { confirmedFirst, GroupMeta, groupLabel, restoreSpot } from '../groups';
-import { checkinEnabled, onQualificationDay, qualificationCapacity, QualificationDay, qualificationGroupMeta } from '../qualification';
+import { canAssignQualificationDay, checkinEnabled, onQualificationDay, qualificationCapacity, QualificationDay, qualificationGroupMeta } from '../qualification';
 
 interface Reg {
   profile_id: string;
@@ -30,7 +30,7 @@ const SAVE_PAUSE_MS = 1000;
     <section class="card stack">
       <header class="top">
         <h2 class="h">Участники <span class="count mono">{{ splitSchedule() ? dayCounts()[1] + dayCounts()[2] + withoutDay().length : total() }}</span></h2>
-        <button class="btn btn-ghost" (click)="load()" [disabled]="busy() || loading()">↻ Обновить</button>
+        <button class="btn btn-ghost" (click)="refresh()" [disabled]="busy() || loading()">↻ Обновить</button>
       </header>
       @if (splitSchedule()) {
         <div class="tabs" role="group" aria-label="Дни квалификации">
@@ -59,8 +59,8 @@ const SAVE_PAUSE_MS = 1000;
               <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
               <span class="who">{{ r.profile?.nickname }}</span>
               @for (d of days; track d) {
-                @if (canAssignRemaining() || (d === 2 && status() === 'qualifying' && activeDay() === 1)) {
-                  <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, d)" [disabled]="busy() || dayCounts()[d] >= capacity()">День {{ d }}</button>
+                @if (canAssignDay(d)) {
+                  <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, d)" [disabled]="busy()">День {{ d }}</button>
                 }
               }
               <button class="x" title="Снять с этапа" [disabled]="busy()" (click)="withdraw(r)">✕</button>
@@ -86,14 +86,14 @@ const SAVE_PAUSE_MS = 1000;
           }
         </div>
       }
-      <p class="muted small">Перетаскивайте пилотов между группами и внутри группы — это порядок выезда в квалификации. Группы двигаются стрелками ▲▼. Буфер — запасная группа со своим названием (например, «EN сервер»): едет там, где стоит в списке. Не забудьте сохранить.</p>
+      <p class="muted small">Тяните за ⠿ в заголовке, чтобы переместить группу вместе с пилотами, или за ⠿ в строке, чтобы изменить порядок выезда или группу пилота. Затем сохраните очередь.</p>
 
       <!-- содержимое строки пилота: ручка перетаскивания остаётся снаружи, иначе cdkDragHandle не найдёт cdkDrag -->
       <ng-template #row let-r>
         <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
         <span class="who"><span class="nick">{{ r.profile?.nickname }}</span>@if (r.status === 'no_show') { <span class="ns">неявка</span> } @else if (discord().get(r.profile_id); as d) { <span class="dc mono subtle" title="Discord">{{ d }}</span> } @else { <span class="nodc">нет Discord</span> }</span>
         @if (r.status === 'no_show' && canRestore()) {
-          <button class="btn btn-ghost back" (click)="restore(r)" [disabled]="busy()">Вернуть</button>
+          <button class="btn btn-ghost back" (click)="restore(r)" [disabled]="busy() || dirty()">Вернуть</button>
         } @else {
           <span class="team subtle">{{ r.team?.name ?? '' }}</span>
         }
@@ -101,57 +101,64 @@ const SAVE_PAUSE_MS = 1000;
           <button type="button" class="btn btn-ghost back" (click)="moveToDay(r, day() === 1 ? 2 : 1)" [disabled]="busy() || dirty()">В день {{ day() === 1 ? 2 : 1 }}</button>
         }
         <button class="ci" [class.on]="checked().has(r.profile_id)" [attr.aria-pressed]="checked().has(r.profile_id)" [disabled]="busy()" title="Подтвердил участие" aria-label="Подтвердил участие" (click)="toggleCheck(r)">✓</button>
-        <button class="x" title="Снять с этапа" (click)="withdraw(r)">✕</button>
+        <button class="x" title="Снять с этапа" [disabled]="busy() || dirty()" (click)="withdraw(r)">✕</button>
       </ng-template>
 
-      <div class="groups" cdkDropListGroup>
-        @if (unassigned().length) {
-          <div class="group pool">
-            <h3>Без группы <span class="mono subtle">{{ unassigned().length }}</span></h3>
-            <ol cdkDropList [cdkDropListData]="unassigned()" (cdkDropListDropped)="drop($event)">
-              @for (r of unassigned(); track r.profile_id) {
-                <li cdkDrag class="pilot" [class.absent]="r.status === 'no_show'">
-                  <span cdkDragHandle class="grip" aria-hidden="true">⋮⋮</span>
-                  <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: r }" />
-                </li>
-              }
-            </ol>
+      <div cdkDropList cdkDropListOrientation="mixed" cdkDropListElementContainer=".groups"
+        [cdkDropListDisabled]="busy()" (cdkDropListDropped)="dropGroup($event)">
+        <div cdkDropListGroup [cdkDropListGroupDisabled]="busy()">
+          @if (unassigned().length) {
+            <div class="group pool">
+              <h3>Без группы <span class="mono subtle">{{ unassigned().length }}</span></h3>
+              <ol cdkDropList [cdkDropListData]="unassigned()" (cdkDropListDropped)="drop($event)">
+                @for (r of unassigned(); track r.profile_id) {
+                  <li cdkDrag class="pilot" [class.absent]="r.status === 'no_show'">
+                    <span cdkDragHandle class="grip" title="Перетащить пилота">⠿</span>
+                    <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: r }" />
+                  </li>
+                }
+              </ol>
+            </div>
+          }
+          <div class="groups">
+            @for (g of groups(); track g; let gi = $index) {
+              @let m = meta()[gi];
+              <div class="group" cdkDrag [class.buffer]="m?.buffer">
+                <h3>
+                  <span cdkDragHandle class="grip group-grip" title="Перетащить группу">⠿</span>
+                  @if (m?.buffer) {
+                    <input class="gname" [disabled]="busy()" [value]="m.name ?? ''" placeholder="Буфер" maxlength="40" aria-label="Название буфера" (input)="rename(gi, $any($event.target).value)" />
+                  } @else {
+                    <span>{{ label(gi) }}</span>
+                  }
+                  <span class="gtools">
+                    <span class="mono subtle">{{ g.length }}</span>
+                    <button class="mv" title="Выше" (click)="moveGroup(gi, -1)" [disabled]="busy() || gi === 0">▲</button>
+                    <button class="mv" title="Ниже" (click)="moveGroup(gi, 1)" [disabled]="busy() || gi === groups().length - 1">▼</button>
+                    @if (m?.buffer) { <button class="mv" [title]="g.length ? 'Убрать буфер — пилоты станут обычной группой' : 'Убрать буфер'" [disabled]="busy()" (click)="unbuffer(gi)">✕</button> }
+                    @else if (!g.length) { <button class="mv" title="Убрать пустую группу" [disabled]="busy()" (click)="removeGroup(gi)">✕</button> }
+                  </span>
+                </h3>
+                <ol cdkDropList [cdkDropListData]="g" (cdkDropListDropped)="drop($event)">
+                  @for (r of g; track r.profile_id) {
+                    <li cdkDrag class="pilot" [class.absent]="r.status === 'no_show'">
+                      <span cdkDragHandle class="grip" title="Перетащить пилота">⠿</span>
+                      <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: r }" />
+                    </li>
+                  } @empty {
+                    <li class="empty subtle">Перетащите сюда пилотов</li>
+                  }
+                </ol>
+              </div>
+            }
           </div>
-        }
-        @for (g of groups(); track $index; let gi = $index) {
-          @let m = meta()[gi];
-          <div class="group" [class.buffer]="m?.buffer">
-            <h3>
-              @if (m?.buffer) {
-                <input class="gname" [value]="m.name ?? ''" placeholder="Буфер" maxlength="40" aria-label="Название буфера" (input)="rename(gi, $any($event.target).value)" />
-              } @else {
-                <span>{{ label(gi) }}</span>
-              }
-              <span class="gtools">
-                <span class="mono subtle">{{ g.length }}</span>
-                <button class="mv" title="Выше" (click)="moveGroup(gi, -1)" [disabled]="gi === 0">▲</button>
-                <button class="mv" title="Ниже" (click)="moveGroup(gi, 1)" [disabled]="gi === groups().length - 1">▼</button>
-                @if (m?.buffer) { <button class="mv" [title]="g.length ? 'Убрать буфер — пилоты станут обычной группой' : 'Убрать буфер'" (click)="unbuffer(gi)">✕</button> }
-                @else if (!g.length) { <button class="mv" title="Убрать пустую группу" (click)="removeGroup(gi)">✕</button> }
-              </span>
-            </h3>
-            <ol cdkDropList [cdkDropListData]="g" (cdkDropListDropped)="drop($event)">
-              @for (r of g; track r.profile_id) {
-                <li cdkDrag class="pilot" [class.absent]="r.status === 'no_show'">
-                  <span cdkDragHandle class="grip" aria-hidden="true">⋮⋮</span>
-                  <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: r }" />
-                </li>
-              } @empty {
-                <li class="empty subtle">Перетащите сюда пилотов</li>
-              }
-            </ol>
-          </div>
-        }
+        </div>
       </div>
 
       @if (!total()) { <p class="subtle">Пока никто не зарегистрировался.</p> }
 
-      <div class="row">
+      <div class="row" [class.save-bar]="dirty()">
+        @if (dirty()) { <span class="small">Очередь изменена</span> }
         <button class="btn btn-primary" (click)="save()" [disabled]="busy() || !dirty()">Сохранить очередь</button>
         @if (dev) {
           <span class="testzone">
@@ -165,13 +172,14 @@ const SAVE_PAUSE_MS = 1000;
     </section>
   `,
   styles: `
-    .stack { display: grid; gap: 16px; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
     .h { font-size: 20px; }
     .count { margin-left: 6px; color: var(--primary); }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .small { font-size: 14px; margin: 0; }
-    .groups { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+    .groups { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); }
+    .save-bar { position: sticky; bottom: 10px; padding: 10px 12px; background: var(--surface-1); border: 1px solid var(--primary); border-radius: var(--r-md); z-index: 2; }
     .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--hairline); }
     .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 12px; font: 600 14px var(--font); color: var(--ink-muted); cursor: pointer; }
     .tabs button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); }
@@ -181,12 +189,13 @@ const SAVE_PAUSE_MS = 1000;
     .checkin { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1px solid var(--primary); border-radius: var(--r-md); background: var(--primary-soft); }
     .checkin b { color: var(--primary); }
     .group {
+      min-width: 0; display: flex; flex-direction: column; background: var(--surface-1);
       border: 1px solid var(--hairline-strong);
       border-radius: var(--r-md);
       padding: 12px;
       h3 { font-size: 14px; font-weight: 500; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
     }
-    .gtools { display: flex; gap: 2px; align-items: center; .subtle { margin-right: 6px; } }
+    .gtools { margin-left: auto; display: flex; gap: 2px; align-items: center; .subtle { margin-right: 6px; } }
     .mv {
       width: 26px; height: 26px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: none; color: var(--ink-muted); font-size: 11px; cursor: pointer;
       &:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); }
@@ -194,8 +203,8 @@ const SAVE_PAUSE_MS = 1000;
     }
     .buffer { border-style: dashed; border-color: var(--warning); background: color-mix(in srgb, var(--warning) 5%, transparent); }
     .gname { min-width: 0; flex: 1; padding: 4px 8px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); background: var(--surface-2); color: var(--warning); font: 600 14px var(--font); }
-    .pool { border-style: dashed; border-color: var(--primary); }
-    ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; min-height: 44px; }
+    .pool { margin-bottom: 16px; border-style: dashed; border-color: var(--primary); }
+    ol { flex: 1; align-content: start; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; min-height: 44px; }
     .pilot {
       display: grid;
       grid-template-columns: 20px 40px minmax(0, 1fr) repeat(4, auto);
@@ -206,10 +215,15 @@ const SAVE_PAUSE_MS = 1000;
       background: var(--surface-2);
       font-size: 14px;
     }
-    .grip { cursor: grab; color: var(--ink-tertiary); letter-spacing: -2px; }
+    .grip { display: grid; place-items: center; cursor: grab; color: var(--ink-muted); font: 20px/1 var(--font); touch-action: none; user-select: none; min-height: 32px; }
+    .group-grip { width: 30px; border-radius: var(--r-sm); color: var(--primary); background: var(--primary-soft); }
+    .grip:hover { color: var(--primary); }
+    ol.cdk-drop-list-receiving { outline: 1px dashed var(--primary); outline-offset: 3px; border-radius: var(--r-sm); }
+    .group.cdk-drag-preview { opacity: .94; max-height: 220px; overflow: hidden; }
+    .group:has(.cdk-drop-list-dragging) .empty { display: none; }
     .num { color: var(--primary); }
     .nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .team { font-size: 12px; }
+    .team { font-size: 12px; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* ник и под ним Discord */
     .who { display: grid; min-width: 0; line-height: 1.25; }
     .dc, .nodc { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -223,7 +237,13 @@ const SAVE_PAUSE_MS = 1000;
     .cdk-drag-preview { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--primary); }
     .cdk-drag-placeholder { opacity: 0.3; }
     .cdk-drag-animating, .cdk-drop-list-dragging .pilot:not(.cdk-drag-placeholder) { transition: transform 250ms var(--ease-out); }
-    .testzone { margin-left: auto; display: flex; gap: 4px; padding-left: 12px; border-left: 1px dashed var(--warning); }
+    @media (max-width: 600px) {
+      .pilot { gap: 4px; padding: 6px 4px; grid-template-columns: 22px 32px minmax(0, 1fr) repeat(4, auto); }
+      .team { display: none; }
+      .group { padding: 8px; }
+      .back { padding: 2px 4px; }
+    }
+    .testzone { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px; padding-left: 12px; border-left: 1px dashed var(--warning); }
     .testzone .btn { color: var(--warning); }
     .ok { color: var(--primary); }
     .bad { color: var(--error); }
@@ -246,8 +266,10 @@ export class AdminParticipants implements OnInit, OnChanges {
   protected readonly canAssignRemaining = computed(() => ['draft', 'registration'].includes(this.status()));
   protected readonly canCheckIn = computed(() => this.status() === 'registration' ||
     (this.splitSchedule() && this.status() === 'qualifying' && this.activeDay() === 1 && this.day() === 2));
-  protected readonly canMoveDay = computed(() => this.splitSchedule() &&
-    (this.canAssignRemaining() || (this.status() === 'qualifying' && this.activeDay() === 1 && this.day() === 1)));
+  protected canAssignDay(day: QualificationDay) {
+    return canAssignQualificationDay({ status: this.status(), qualifying_day: this.activeDay(), qual_day1_done: this.firstDayDone() }, day);
+  }
+  protected readonly canMoveDay = computed(() => this.splitSchedule() && this.canAssignDay(this.day() === 1 ? 2 : 1));
   protected readonly canRestore = computed(() => !this.splitSchedule() ||
     (this.status() === 'qualifying' && this.activeDay() === this.day() && !(this.day() === 1 && this.firstDayDone())));
   private readonly firstDayDone = signal(false);
@@ -285,6 +307,10 @@ export class AdminParticipants implements OnInit, OnChanges {
     void this.load();
   }
 
+  protected refresh() {
+    if (!this.dirty() || confirm('Обновить список без сохранения очереди?')) void this.load();
+  }
+
   protected async selectDay(day: QualificationDay | 0) {
     if (day === this.tab() || (this.dirty() && !confirm('Переключить день без сохранения очереди?'))) return;
     this.msg.set(null);
@@ -303,6 +329,9 @@ export class AdminParticipants implements OnInit, OnChanges {
   }
 
   protected async moveToDay(r: Reg, day: QualificationDay) {
+    if (!this.canAssignDay(day) || this.busy() || this.dirty()) return;
+    if (r.qual_day && !confirm('Перенести ' + r.profile?.nickname + ' в день ' + day + '? Место в группе и подтверждение сбросятся.')) return;
+    if (this.dayCounts()[day] >= this.capacity() && !confirm('Мест на этот день нет. Записать сверх лимита? Доступно только организатору.')) return;
     this.busy.set(true);
     const { error } = await supabase.rpc('move_pilot_qualification_day', { p_stage: this.stageId(), p_pilot: r.profile_id, p_day: day });
     this.busy.set(false);
@@ -485,14 +514,22 @@ export class AdminParticipants implements OnInit, OnChanges {
     return groupLabel(gi + 1, this.meta());
   }
 
+  dropGroup(e: CdkDragDrop<unknown>) {
+    if (e.isPointerOverContainer) this.reorderGroup(e.previousIndex, e.currentIndex);
+  }
+
   moveGroup(gi: number, dir: -1 | 1) {
-    const swap = <T>(a: T[]) => {
-      const b = [...a];
-      [b[gi], b[gi + dir]] = [b[gi + dir], b[gi]];
-      return b;
-    };
-    this.groups.update(swap);
-    this.meta.update(swap);
+    this.reorderGroup(gi, gi + dir);
+  }
+
+  private reorderGroup(from: number, to: number) {
+    if (this.busy() || from === to || !this.groups()[from] || !this.groups()[to]) return;
+    const groups = [...this.groups()];
+    const meta = [...this.meta()];
+    moveItemInArray(groups, from, to);
+    moveItemInArray(meta, from, to);
+    this.groups.set(groups);
+    this.meta.set(meta);
     this.dirty.set(true);
   }
 
@@ -516,6 +553,7 @@ export class AdminParticipants implements OnInit, OnChanges {
   }
 
   drop(e: CdkDragDrop<Reg[]>) {
+    if (this.busy() || !e.isPointerOverContainer || (e.previousContainer === e.container && e.previousIndex === e.currentIndex)) return;
     if (e.previousContainer === e.container) moveItemInArray(e.container.data, e.previousIndex, e.currentIndex);
     else transferArrayItem(e.previousContainer.data, e.container.data, e.previousIndex, e.currentIndex);
     // новые ссылки, чтобы перерисовались счётчики

@@ -3,6 +3,12 @@ import { GroupMeta } from './groups';
 
 export type QualificationDay = 1 | 2;
 
+/** Ручная запись до окончания выбранного дня, в том числе после закрытия подтверждения. */
+export function canAssignQualificationDay(stage: { status: string; qualifying_day: number; qual_day1_done: boolean }, day: QualificationDay) {
+  return stage.status === 'registration' || stage.status === 'draft' ||
+    (stage.status === 'qualifying' && (day === 2 || (stage.qualifying_day === 1 && !stage.qual_day1_done)));
+}
+
 export const registrationRevision = signal(0);
 
 // До миграции 0042 окно в базе открывает расписание. Явное false всегда важнее времени.

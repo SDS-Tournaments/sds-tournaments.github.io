@@ -1,10 +1,23 @@
-import { openCheckinDay, betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationChoices, qualificationGroupMeta } from './qualification';
+import { canAssignQualificationDay, openCheckinDay, betweenQualificationDays, daysUntilBattles, onQualificationDay, qualificationCapacity, qualificationChoices, qualificationGroupMeta } from './qualification';
 
 describe('квалификация в два дня', () => {
   const window = {
     status: 'registration', starts_at: '2026-01-01', qual_day2_at: '2026-01-02', qualifying_day: 1,
     checkin_open: false, checkin_open_day2: false, checkin_closed: false, checkin_closed_day2: false,
   };
+
+  it('разрешает штабу записывать на текущий и предстоящий день, включая перерыв', () => {
+    const first = { ...window, status: 'qualifying', qual_day1_done: false, checkin_closed: true };
+    const pause = { ...first, qual_day1_done: true };
+    const second = { ...pause, qualifying_day: 2, checkin_closed_day2: true };
+    expect(canAssignQualificationDay(first, 1)).toBe(true);
+    expect(canAssignQualificationDay(first, 2)).toBe(true);
+    expect(canAssignQualificationDay(pause, 1)).toBe(false);
+    expect(canAssignQualificationDay(pause, 2)).toBe(true);
+    expect(canAssignQualificationDay(second, 1)).toBe(false);
+    expect(canAssignQualificationDay(second, 2)).toBe(true);
+    expect(canAssignQualificationDay({ ...second, status: 'qual_done' }, 2)).toBe(false);
+  });
 
   it('открывает подтверждение только по команде штаба и только для выбранного дня', () => {
     expect(openCheckinDay(window, 1)).toBeNull();
