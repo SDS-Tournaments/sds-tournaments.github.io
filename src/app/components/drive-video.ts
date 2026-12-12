@@ -9,7 +9,7 @@ const fujiSource = 'https://dghjrbxffsmmdalzdycz.supabase.co/storage/v1/object/p
   imports: [TranslocoPipe],
   template: `
     @if (requested() === source()) {
-      <video [src]="source()" controls autoplay muted playsinline [attr.aria-label]="'stage.driveVideo' | transloco"></video>
+      <video [src]="source()" controls autoplay [muted]="true" playsinline [attr.aria-label]="'stage.driveVideo' | transloco"></video>
     } @else {
       <button type="button" class="btn btn-secondary" (click)="requested.set(source())">
         <span aria-hidden="true">▶</span> {{ 'stage.playVideo' | transloco }}
