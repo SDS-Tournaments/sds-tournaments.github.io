@@ -8,7 +8,7 @@ import { Fail, qualStandings } from '../scoring/scoring';
 import { AdminBattles } from './battles';
 import { STAGE_STATUS } from './labels';
 import { JudgeLive, Seat } from './judge-live';
-import { GroupMeta, groupLabel, restoreSpot } from '../groups';
+import { GroupMeta, groupLabel, groupEndSpot, restoreSpot } from '../groups';
 import { notify } from '../notify';
 import { betweenQualificationDays, onQualificationDay, QualificationDay, qualificationGroupMeta } from '../qualification';
 
@@ -119,8 +119,29 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
         <p class="warn">Этап не в статусе «Квалификация» — оценки сохранятся, но зрители увидят их только когда этап начнётся.</p>
       }
       @if (unordered()) {
-        <p class="warn">Не у всех пилотов есть место в очереди — разбейте участников на группы на <a [routerLink]="['/admin/stages', st.id]">странице этапа</a>.</p>
+        <p class="warn">Есть пилоты без группы. Назначьте группу кнопкой ⇄ в очереди или на <a [routerLink]="['/admin/stages', st.id]">странице этапа</a>.</p>
       }
+
+      <dialog #transfer class="transfer" aria-labelledby="transfer-title" (close)="moving.set(null)">
+        @if (moving(); as pilot) {
+          <h2 class="h" id="transfer-title">Сменить группу</h2>
+          <p><span class="mono num">№ {{ pilot.profile?.start_number ?? '—' }}</span> {{ pilot.profile?.nickname }}</p>
+          <p class="muted small">@if (st.qual_day2_at) { День {{ activeDay() }} · }{{ gl(pilot.group_no) }}</p>
+          <div class="destinations">
+            @for (g of destinations(); track g.no) {
+              <button type="button" class="destination" [disabled]="g.no === pilot.group_no" [attr.aria-pressed]="destination() === g.no" (click)="destination.set(g.no)">
+                <span>{{ gl(g.no) }}</span>
+                <span class="mono">{{ g.count }}</span>
+              </button>
+            }
+          </div>
+          <p class="small muted">Пилот встанет в конец выбранной группы. Оценки сохранятся.</p>
+          <div class="actions">
+            <button type="button" class="btn btn-secondary" (click)="transfer.close()">Отмена</button>
+            <button type="button" class="btn btn-primary" [disabled]="!destination() || busy()" (click)="confirmMove(transfer)">Перенести</button>
+          </div>
+        }
+      </dialog>
 
       <div class="panel">
         <!-- Очередь -->
@@ -150,6 +171,10 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
                       }
                     </span>
                   </button>
+                  @if (canTransfer()) {
+                    <button class="qact transfer-btn" title="Сменить группу" [attr.aria-label]="'Сменить группу · ' + r.profile?.nickname"
+                      [disabled]="busy()" (click)="openMove(transfer, r)">⇄</button>
+                  }
                   @if (live.chief() && !ran(r.profile_id)) { <button class="qact" title="Неявка" aria-label="Неявка" (click)="noShow(r)" [disabled]="busy()">✕</button> }
                 }
               </li>
@@ -220,6 +245,9 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
 
             @if (live.chief()) {
               <div class="incidents">
+                @if (canTransfer()) {
+                  <button class="btn btn-secondary transfer-btn" (click)="openMove(transfer, c)" [disabled]="busy()">⇄ Сменить группу</button>
+                }
                 <button class="btn btn-ghost" (click)="disconnect(c)" [disabled]="busy()">Дисконнект → в конец группы</button>
                 @if (!isBuffer(c.group_no)) { <button class="btn btn-ghost" (click)="toBuffer(c)" [disabled]="busy()" title="Например, нужен другой сервер — пилот проедет вместе с буфер-группой">→ В буфер</button> }
                 @if (!ran(c.profile_id)) { <button class="btn btn-ghost" (click)="noShow(c)" [disabled]="busy()">Неявка</button> }
@@ -300,6 +328,17 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
     .qrow.absent { opacity: 0.5; cursor: default; }
     .ns { font-size: 11px; color: var(--warning); }
     .qact { flex-shrink: 0; min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: none; color: var(--ink-tertiary); font-size: 12px; cursor: pointer; &:hover:not(:disabled) { color: var(--warning); border-color: var(--warning); } }
+    .transfer-btn { color: var(--primary); }
+    .qact.transfer-btn { font-size: 16px; }
+    .transfer { width: min(460px, 92vw); margin: auto; padding: 22px; background: var(--surface-1); color: var(--ink); border: 1px solid var(--hairline-strong); border-radius: var(--r-md); }
+    .transfer::backdrop { background: rgb(0 0 0 / 72%); }
+    .transfer p { margin: 6px 0; overflow-wrap: anywhere; }
+    .transfer .actions { justify-content: flex-end; margin-top: 20px; }
+    .destinations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 18px; }
+    .destination { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 500 14px var(--font); padding: 12px; text-align: left; overflow-wrap: anywhere; border-radius: var(--r-sm); color: var(--ink); background: var(--surface-2); border: 1px solid var(--hairline-strong); cursor: pointer; }
+    .destination .mono { color: var(--ink-muted); }
+    .destination:disabled { opacity: .45; cursor: default; }
+    .destination:hover:enabled, .destination[aria-pressed=true] { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
     .qact.back { color: var(--primary); border-color: var(--primary); }
     .ghead { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-subtle); padding: 10px 4px 4px; }
     .qrow {
@@ -355,6 +394,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
     .big { min-height: 52px; padding: 12px 28px; font-size: 16px; }
     .warmup { display: grid; gap: 12px; justify-items: start; }
     .ghead.buf { color: var(--warning); }
+    .incidents .btn { padding-inline: 10px; }
     .incidents { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--hairline); }
     .danger { color: var(--error); }
     .finished { text-align: center; padding: 40px 0; h2 { color: var(--primary); } }
@@ -416,6 +456,32 @@ export class AdminJudge implements OnInit, OnDestroy {
       .filter((r) => r.status === 'registered' || r.status === 'no_show')
       .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)),
   );
+  protected readonly canTransfer = computed(() => this.live.chief() && !this.waitingForDayTwo() &&
+    ['registration', 'qualifying'].includes(this.stage()?.status ?? ''));
+  protected readonly moving = signal<Reg | null>(null);
+  protected readonly destination = signal<number | null>(null);
+  protected readonly destinations = computed(() => {
+    const count = Math.max(1, this.groupMeta().length, ...this.rows().map(r => r.group_no ?? 0));
+    return Array.from({ length: count }, (_, i) => ({
+      no: i + 1, count: this.queue().filter(r => r.group_no === i + 1).length,
+    }));
+  });
+
+  protected openMove(dialog: HTMLDialogElement, r: Reg) {
+    this.moving.set(r);
+    this.destination.set(null);
+    dialog.showModal();
+  }
+
+  protected confirmMove(dialog: HTMLDialogElement) {
+    const pilot = this.moving();
+    const group = this.destination();
+    dialog.close();
+    if (!pilot || !group || !this.canTransfer() || this.busy()) return;
+    if (!this.destinations().some(g => g.no === group)) return this.note('Список групп изменился. Выберите группу заново.', false);
+    void this.moveToGroup(pilot, group);
+  }
+
   /** кто в группе текущего пилота ещё не выезжал */
   protected readonly absentGroup = computed(() => {
     const c = this.current();
@@ -556,7 +622,7 @@ export class AdminJudge implements OnInit, OnDestroy {
   private loaded = false;
 
   protected gl(no: number | null) {
-    return groupLabel(no, this.groupMeta());
+    return no === null ? 'Без группы' : groupLabel(no, this.groupMeta());
   }
   protected isBuffer(no: number | null) {
     return !!no && !!this.groupMeta()[no - 1]?.buffer;
@@ -575,7 +641,7 @@ export class AdminJudge implements OnInit, OnDestroy {
     const st = this.stage();
     if (!st || !confirm(`${c.profile?.nickname}: перенести в буфер?`)) return;
     const meta = [...this.groupMeta()];
-    // вместе с неявками — их места в очереди не должны совпасть с новой нумерацией
+    // Учитываем и группы, где остались только неявки.
     const q = this.rows().filter((r) => r.group_no);
     let buf = meta.findIndex((m) => m?.buffer) + 1;
     this.busy.set(true);
@@ -591,21 +657,46 @@ export class AdminJudge implements OnInit, OnDestroy {
       }
       this.stage.set({ ...st, ...groups });
     }
-    // новая очередь: по группам, пилот — последним в буфере; пишем только изменившиеся строки
-    const moved = { ...c, group_no: buf };
-    const order = [...q.filter((r) => r.profile_id !== c.profile_id), moved].sort(
-      (a, b) => a.group_no! - b.group_no! || (a === moved ? 1 : b === moved ? -1 : (a.queue_order ?? 0) - (b.queue_order ?? 0)),
-    );
-    const changes = order.map((r, i) => ({ r, order: i + 1 })).filter(({ r, order }) => r === moved || r.queue_order !== order);
-    const results = await Promise.all(
-      changes.map(({ r, order }) => supabase.from('registrations').update({ group_no: r.group_no, queue_order: order }).match({ stage_id: st.id, profile_id: r.profile_id })),
-    );
-    this.busy.set(false);
-    const error = results.find((x) => x.error)?.error;
-    if (error) return this.note(error.message, false);
-    await this.load();
-    this.note(`${c.profile?.nickname} → ${this.gl(buf)}`, true);
-    this.advance();
+    await this.moveToGroup(c, buf);
+  }
+
+  private async moveToGroup(pilot: Reg, group: number) {
+    this.busy.set(true);
+    try {
+      const current = this.queue().find(r => r.profile_id === pilot.profile_id);
+      if (!current || current.qual_day !== pilot.qual_day || current.group_no !== pilot.group_no ||
+        current.queue_order !== pilot.queue_order || group === pilot.group_no) {
+        return this.note('Очередь изменилась. Выберите пилота заново.', false);
+      }
+      const spot = groupEndSpot(this.rows(), pilot.profile_id, group);
+      if (!spot) return this.note('Не удалось найти свободное место. Сохраните очередь на странице этапа.', false);
+      // Защита от одновременного переноса другим судьёй, снятия или смены дня.
+      const query = supabase.from('registrations').update(spot)
+        .match({ stage_id: Number(this.id()), profile_id: pilot.profile_id, status: 'registered' });
+      for (const key of ['qual_day', 'group_no', 'queue_order'] as const) {
+        const value = pilot[key];
+        if (value === null) query.is(key, null);
+        else query.eq(key, value);
+      }
+      const { data, error } = await query.select('profile_id').maybeSingle();
+      if (error) return this.note(error.message, false);
+      if (!data) {
+        await this.load();
+        return this.note('Очередь изменилась. Проверьте место пилота.', false);
+      }
+
+      // Перенос ожидающего в более раннюю группу не должен переключить судей с идущего заезда.
+      const active = this.current();
+      if (active && active.profile_id !== pilot.profile_id && !this.cursor() &&
+        !this.isDone(pilot.profile_id) && spot.queue_order < (active.queue_order ?? Infinity)) {
+        this.pick(active.profile_id);
+      }
+      this.regs.update(rows => rows.map(r => r.profile_id === pilot.profile_id && r.qual_day === pilot.qual_day ? { ...r, ...spot } : r));
+      if (this.cursor()?.pid === pilot.profile_id) this.advance();
+      this.note(pilot.profile?.nickname + ' → ' + this.gl(group), true);
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   /** предупреждения пилотов (регламент 1.6: повторное → дисквалификация) */

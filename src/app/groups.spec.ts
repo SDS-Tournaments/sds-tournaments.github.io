@@ -1,4 +1,4 @@
-import { confirmedFirst, groupLabel, restoreSpot } from './groups';
+import { confirmedFirst, groupEndSpot, groupLabel, restoreSpot } from './groups';
 
 describe('groupLabel', () => {
   it('буфер — своё название, обычные группы нумеруются без буферов', () => {
@@ -38,5 +38,27 @@ describe('restoreSpot', () => {
   });
   it('все проехали — на своё место, станет следующим', () => {
     expect(restoreSpot(regs, rode('b', 'c', 'd', 'e'), 'a')).toEqual({ group_no: 1, queue_order: 1 });
+  });
+});
+
+describe('groupEndSpot', () => {
+  const rows = [reg('a', 1, 1), reg('b', 1, 2, 'no_show'), reg('c', 3, 3), reg('d', 4, 4)];
+  it('вставляет после неявки, не меняя места остальных пилотов', () => {
+    expect(groupEndSpot(rows, 'd', 1)).toEqual({ group_no: 1, queue_order: 2.5 });
+  });
+  it('вставляет в пустую группу между двумя непустыми', () => {
+    expect(groupEndSpot(rows, 'a', 2)).toEqual({ group_no: 2, queue_order: 2.5 });
+    expect(groupEndSpot([reg('c', 2, 1)], 'new', 1)?.queue_order).toBe(0.5);
+  });
+  it('назначает место пилоту без группы, включая конец дня', () => {
+    expect(groupEndSpot(rows, 'new', 4)).toEqual({ group_no: 4, queue_order: 5 });
+    expect(groupEndSpot([], 'new', 1)?.queue_order).toBe(1);
+  });
+  it('пропускает старую позицию переносимого пилота и учитывает дробные позиции', () => {
+    expect(groupEndSpot(rows, 'c', 1)?.queue_order).toBe(3);
+    expect(groupEndSpot([...rows, reg('e', 1, 2.5)], 'd', 1)?.queue_order).toBe(2.75);
+  });
+  it('не создаёт дубликат при пересечении групп', () => {
+    expect(groupEndSpot([reg('a', 1, 2), reg('b', 2, 2)], 'new', 1)).toBeNull();
   });
 });

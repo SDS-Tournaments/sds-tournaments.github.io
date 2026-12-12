@@ -25,6 +25,16 @@ interface Slot {
   status: string;
 }
 
+/** Место в конце группы одного дня. Неявки сохраняют свои номера в очереди. */
+export function groupEndSpot(rows: Slot[], pid: string, group: number) {
+  const others = rows.filter(r => r.profile_id !== pid && r.group_no != null && r.queue_order != null);
+  const last = Math.max(0, ...others.filter(r => r.group_no! <= group).map(r => r.queue_order!));
+  const next = Math.min(...others.filter(r => r.group_no! > group).map(r => r.queue_order!));
+  const order = Number.isFinite(next) ? (last + next) / 2 : last + 1;
+  if (order <= last || order >= next) return null;
+  return { group_no: group, queue_order: order };
+}
+
 /**
  * Куда вернуть пилота с неявкой. Его место ещё впереди или оценок нет — остаётся там же.
  * Очередь уже прошла его место — в конец идущей группы: иначе он сразу стал бы текущим и сбил судей посреди чужого заезда.
