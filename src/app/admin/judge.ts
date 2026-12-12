@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../auth';
-import { batched } from '../lite';
+import { batched, litePoll } from '../lite';
 import { Fail, qualStandings } from '../scoring/scoring';
 import { AdminBattles } from './battles';
 import { STAGE_STATUS } from './labels';
@@ -147,6 +147,16 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
         <!-- Очередь -->
         <aside class="queue card">
           <h2 class="h">Очередь <span class="mono subtle">{{ doneCount() }}/{{ queue().length }}</span></h2>
+          <div class="attendance" role="status">
+            @if (checkins()) {
+              <span><b aria-hidden="true">✓</b> Подтвердили участие</span>
+              <span class="mono">{{ confirmedCount() }}/{{ queue().length }}</span>
+            } @else if (checkins() === null) {
+              <span class="unavailable">Подтверждения недоступны</span>
+            } @else {
+              Загружаем подтверждения…
+            }
+          </div>
           <ol>
             @for (r of rows(); track r.profile_id; let i = $index) {
               @if (i === 0 || r.group_no !== rows()[i - 1].group_no) {
@@ -163,7 +173,12 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
                   @if (live.chief()) { <button class="qact back" (click)="restore(r)" [disabled]="busy()" title="Неявка — вернуть в очередь">Вернуть</button> }
                 } @else {
                   <button class="qrow" [class.cur]="r.profile_id === current()?.profile_id" [class.done]="isDone(r.profile_id)" (click)="pick(r.profile_id)">
-                    <span class="num mono">{{ r.profile?.start_number ?? '—' }}</span>
+                    <span class="num mono">
+                      {{ r.profile?.start_number ?? '—' }}
+                      @if (checkins()?.has(r.profile_id)) {
+                        <b class="confirmed" role="img" aria-label="Участие подтверждено" title="Участие подтверждено">✓</b>
+                      }
+                    </span>
                     <span class="nick">{{ r.profile?.nickname }}</span>
                     <span class="dots">
                       @for (a of attempts(); track a.n) {
@@ -322,6 +337,11 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
     .card { padding: 20px; }
     .h { font-size: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; }
 
+    .attendance { display: flex; justify-content: space-between; align-items: center; color: var(--ink-muted); font-size: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
+    .attendance b, .attendance .mono { color: var(--primary); }
+    .attendance .unavailable { color: var(--warning); }
+    .qrow .num { display: flex; align-items: center; justify-content: space-between; }
+    .confirmed, .attendance b { font: 700 14px/1 var(--font); }
     .queue ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 70vh; overflow-y: auto; }
     .qline { display: flex; gap: 4px; align-items: center; }
     .qline .qrow { flex: 1; min-width: 0; }
@@ -342,7 +362,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
     .qact.back { color: var(--primary); border-color: var(--primary); }
     .ghead { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-subtle); padding: 10px 4px 4px; }
     .qrow {
-      width: 100%; display: grid; grid-template-columns: 36px 1fr auto; gap: 8px; align-items: center;
+      width: 100%; display: grid; grid-template-columns: 40px 1fr auto; gap: 6px; align-items: center;
       padding: 7px 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--ink);
       font: 14px var(--font); text-align: left; cursor: pointer;
       &:hover { background: var(--surface-2); }
@@ -503,6 +523,8 @@ export class AdminJudge implements OnInit, OnDestroy {
     return this.cursor()?.attempt ?? this.attempts().find((a) => !this.hasRun(c.profile_id, a.n))?.n ?? 2;
   });
   protected readonly doneCount = computed(() => this.queue().filter((r) => this.isDone(r.profile_id)).length);
+  protected readonly checkins = signal<Set<string> | null | undefined>(undefined);
+  protected readonly confirmedCount = computed(() => this.queue().filter(r => this.checkins()?.has(r.profile_id)).length);
   protected readonly standings = computed(() =>
     qualStandings(this.regs().filter((r) => r.status === 'registered').map((r) => ({
       id: r.profile_id, qualDay: r.qual_day, queueOrder: r.queue_order ?? 1e9,
@@ -529,6 +551,31 @@ export class AdminJudge implements OnInit, OnDestroy {
   });
 
   constructor() {
+    // Сверяем подтверждения при изменении состава дня, без повторного запроса на каждую оценку и перестановку.
+    const roster = computed(() => this.queue().map(r => r.profile_id).sort().join(','));
+    effect(onCleanup => {
+      if (this.mode() !== 'qual' || this.waitingForDayTwo()) return;
+      const id = Number(this.id());
+      if (!roster()) {
+        this.checkins.set(new Set());
+        return;
+      }
+      this.checkins.set(undefined);
+      const controller = new AbortController();
+      let pending = false;
+      const refresh = async () => {
+        if (pending) return;
+        pending = true;
+        const { data } = await supabase.from('stage_checkins').select('profile_id')
+          .eq('stage_id', id).abortSignal(controller.signal);
+        pending = false;
+        if (!controller.signal.aborted) this.checkins.set(data ? new Set(data.map(r => r.profile_id)) : null);
+      };
+      void refresh();
+      const stop = litePoll(refresh, 15_000);
+      onCleanup(() => { stop(); controller.abort(); });
+    });
+
     // на трассу вышла новая группа — бот пишет «едет / готовится» (только с пульта главного судьи, чтобы не дублировать)
     let lastGroup: number | null = null;
     let lastDay: QualificationDay | null = null;
