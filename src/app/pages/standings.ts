@@ -1,3 +1,4 @@
+import { TeamLogo } from '../data/media';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -8,7 +9,7 @@ import { loadStandings, PilotStanding, publicSeasons, Season, StageCol, TeamStan
 // Зачёт сезона: личный (с очками по этапам) и командный
 @Component({
   selector: 'app-standings',
-  imports: [FormsModule, TranslocoPipe, Loader],
+  imports: [TeamLogo, FormsModule, TranslocoPipe, Loader],
   template: `
     @if (!ready()) {
       <app-loader />
@@ -75,7 +76,7 @@ import { loadStandings, PilotStanding, publicSeasons, Season, StageCol, TeamStan
                   <td class="mono place">{{ t.place }}</td>
                   <td>
                     <span class="who">
-                      <span class="tlogo" [style.background-image]="t.logo_url ? 'url(' + t.logo_url + ')' : null">@if (!t.logo_url) { {{ initials(t.name) }} }</span>
+                      <app-team-logo class="tlogo" [url]="t.logo_url" [name]="t.name" />
                       <span class="nick">{{ t.name }}</span>
                     </span>
                   </td>
@@ -151,9 +152,5 @@ export class Standings implements OnInit {
     this.teams.set(st.teams);
     this.stages.set(st.stages);
     this.loading.set(false);
-  }
-
-  protected initials(name: string) {
-    return name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   }
 }

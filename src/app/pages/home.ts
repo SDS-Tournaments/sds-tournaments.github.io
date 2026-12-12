@@ -1,3 +1,5 @@
+import { activeSponsors, siteSettings } from '../data/site';
+import { TeamLogo } from '../data/media';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -14,7 +16,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
 // Главная: ближайший/идущий этап, LIVE с Twitch, лидеры сезона, спонсоры
 @Component({
   selector: 'app-home',
-  imports: [RouterLink, TranslocoPipe, Reveal, NextStage, LiveStage, SeasonRoad, Loader],
+  imports: [TeamLogo, RouterLink, TranslocoPipe, Reveal, NextStage, LiveStage, SeasonRoad, Loader],
   template: `
     @if (!ready()) {
       <app-loader />
@@ -92,9 +94,7 @@ import { litePoll, SLOW_POLL_MS } from '../lite';
               @for (t of teams(); track t.id; let i = $index) {
                 <li [class.first]="i === 0">
                   <span class="mono place">{{ t.place }}</span>
-                  <span class="tlogo" [style.background-image]="t.logo_url ? 'url(' + t.logo_url + ')' : null">
-                    @if (!t.logo_url) { {{ initials(t.name) }} }
-                  </span>
+                  <app-team-logo class="tlogo" [url]="t.logo_url" [name]="t.name" />
                   <span class="who"><b>{{ t.name }}</b></span>
                   <span class="mono pts">{{ t.points }}</span>
                 </li>
@@ -393,15 +393,15 @@ export class Home implements OnInit {
   private async load() {
     const [stages, settings, sponsors, season] = await Promise.all([
       supabase.from('stages').select('id, title_ru, title_en, track, starts_at, battles_at, qual_day2_at, qualifying_day, qual_day1_done, status, reg_closed, off_air, twitch_channel').in('status', ['registration', 'qualifying', 'qual_done', 'battles']).order('starts_at'),
-      supabase.from('app_settings').select('twitch_channel').single(),
-      supabase.from('sponsors').select('id, name, logo_url, url, tier').order('tier').order('sort'),
+      siteSettings(),
+      activeSponsors(),
       currentSeason(),
     ]);
     const list = (stages.data ?? []) as StageCard[];
     const next = list.find((s) => s.status !== 'registration') ?? list[0] ?? null;
     this.next.set(next);
-    this.twitch.set(settings.data?.twitch_channel ?? null);
-    this.sponsors.set((sponsors.data ?? []) as Sponsor[]);
+    this.twitch.set(settings?.twitch_channel ?? null);
+    this.sponsors.set((sponsors ?? []) as Sponsor[]);
     // счётчик записавшихся, дорога сезона и зачёт — одновременно, а не по очереди
     const jobs: PromiseLike<unknown>[] = [];
     if (next) {
@@ -464,10 +464,6 @@ export class Home implements OnInit {
     this.rawRoad.set(
       (stages ?? []).map((s) => ({ ...s, starts_at: this.nextStageDate(s), winner: winner.get(s.id) ?? null })),
     );
-  }
-
-  protected initials(name: string) {
-    return name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   }
 
   protected hideFailedPartnerLogo(url: string) {

@@ -46,3 +46,4 @@ Thumbs.db
 # Supabase CLI
 supabase/.temp/
 assets-src/
+/public/media-cache/

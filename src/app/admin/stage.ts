@@ -1,3 +1,4 @@
+import { mediaUrl } from '../data/media';
 import { Component, computed, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -175,7 +176,7 @@ const CRITS: { key: Crit; label: string }[] = [
           <p class="muted small">Картинка трассы от дизайнера и баллы по зонам — показываются на странице этапа. Зоны — по порядку прохождения; сумма по критерию должна совпасть с его весом.</p>
           <div class="map">
             @if (st.track_map_url) {
-              <a [href]="st.track_map_url" target="_blank" rel="noopener"><img [src]="st.track_map_url" alt="Карта трассы" /></a>
+              <a [href]="mediaUrl(st.track_map_url)" target="_blank" rel="noopener"><img [src]="mediaUrl(st.track_map_url)" alt="Карта трассы" /></a>
             } @else {
               <div class="map-empty subtle">Картинки пока нет</div>
             }
@@ -345,6 +346,7 @@ const CRITS: { key: Crit; label: string }[] = [
   `,
 })
 export class AdminStage implements OnInit {
+  protected readonly mediaUrl = mediaUrl;
   readonly id = input.required<string>();
   protected readonly st = signal<Stage | null>(null);
   protected startLocal = '';
@@ -475,7 +477,7 @@ export class AdminStage implements OnInit {
     try {
       const blob = await compressImage(file, 2400, 900_000);
       const path = `${st.id}/map.webp`;
-      const up = await supabase.storage.from('tracks').upload(path, blob, { upsert: true, contentType: 'image/webp' });
+      const up = await supabase.storage.from('tracks').upload(path, blob, { upsert: true, cacheControl: '604800', contentType: 'image/webp' });
       if (up.error) throw up.error;
       const url = `${supabase.storage.from('tracks').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
       await this.setMap(url);

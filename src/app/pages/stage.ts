@@ -1,3 +1,5 @@
+import { siteSettings } from '../data/site';
+import { mediaUrl } from '../data/media';
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -115,8 +117,8 @@ type Tab = 'results' | 'bracket' | 'qual';
           <section class="track">
             <h2 class="h2">{{ 'stage.track' | transloco }}</h2>
             @if (s.track_map_url) {
-              <a class="map" [href]="s.track_map_url" target="_blank" rel="noopener">
-                <img [src]="s.track_map_url" [alt]="'stage.trackMap' | transloco" loading="lazy" decoding="async" />
+              <a class="map" [href]="mediaUrl(s.track_map_url)" target="_blank" rel="noopener">
+                <img [src]="mediaUrl(s.track_map_url)" [alt]="'stage.trackMap' | transloco" loading="lazy" decoding="async" />
               </a>
             }
             @if (s.zones?.length) {
@@ -287,6 +289,7 @@ type Tab = 'results' | 'bracket' | 'qual';
   `,
 })
 export class StagePage implements OnInit {
+  protected readonly mediaUrl = mediaUrl;
   readonly id = input.required<string>();
   protected readonly stage = signal<Stage | null>(null);
   protected readonly missing = signal(false);
@@ -354,11 +357,11 @@ export class StagePage implements OnInit {
     const id = Number(this.id());
     const [{ data: s }, settings] = await Promise.all([
       supabase.from('stages').select('id, ord, title_ru, title_en, description_ru, description_en, track, starts_at, battles_at, qual_day2_at, qual_day1_done, qualifying_day, status, off_air, twitch_channel, track_map_url, zones, custom_map_name, custom_map_url, custom_map_yandex_url, custom_map_google_url, track_video_url, season:seasons(title)').eq('id', id).maybeSingle(),
-      supabase.from('app_settings').select('twitch_channel, next_mod_url').single(),
+      siteSettings(),
     ]);
     if (!s) return this.missing.set(true);
-    this.twitch.set(settings.data?.twitch_channel ?? null);
-    this.nextMod.set(settings.data?.next_mod_url ?? null);
+    this.twitch.set(settings?.twitch_channel ?? null);
+    this.nextMod.set(settings?.next_mod_url ?? null);
     await this.load();
     // показываем этап, когда данные уже на месте — без мелькания «нет оценок»
     this.stage.set(s as unknown as Stage);

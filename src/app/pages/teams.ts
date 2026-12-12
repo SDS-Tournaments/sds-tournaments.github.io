@@ -1,3 +1,4 @@
+import { TeamLogo } from '../data/media';
 import { Component, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
@@ -17,7 +18,7 @@ interface TeamCard {
 // Команды текущего сезона: состав и место в командном зачёте
 @Component({
   selector: 'app-teams',
-  imports: [RouterLink, TranslocoPipe, Loader],
+  imports: [TeamLogo, RouterLink, TranslocoPipe, Loader],
   template: `
     @if (!ready()) {
       <app-loader />
@@ -28,7 +29,7 @@ interface TeamCard {
         <div class="grid">
           @for (t of teams(); track t.id) {
             <a class="card card-hover team" [routerLink]="['/teams', t.id]">
-              <span class="logo" [style.background-image]="t.logo_url ? 'url(' + t.logo_url + ')' : null">@if (!t.logo_url) { {{ initials(t.name) }} }</span>
+              <app-team-logo class="logo" [url]="t.logo_url" [name]="t.name" />
               <span class="info">
                 <b>{{ t.name }}</b>
                 <span class="subtle">{{ 'teams.members' | transloco: { n: t.members } }}</span>
@@ -81,9 +82,5 @@ export class Teams implements OnInit {
         .sort((a, b) => (a.place ?? 1e9) - (b.place ?? 1e9) || b.members - a.members),
     );
     this.ready.set(true);
-  }
-
-  protected initials(name: string) {
-    return name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   }
 }

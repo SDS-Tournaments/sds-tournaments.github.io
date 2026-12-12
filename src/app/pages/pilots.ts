@@ -144,7 +144,7 @@ export class Pilots implements OnInit {
       return this.ready.set(true);
     }
     const [{ data }, runs, season] = await Promise.all([
-      supabase.from('profiles').select('*'),
+      supabase.from('profiles').select('id, steam_id, nickname, start_number, car, avatar_url, legacy'),
       // shortcut: все оценки всех пилотов одним запросом — ок на сотни пилотов; при тысячах считать OVR в базе
       supabase.from('qual_runs').select('profile_id, attempt, angle, style, line, spin, stage:stages(weights)'),
       currentSeason(),

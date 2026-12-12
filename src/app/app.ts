@@ -5,7 +5,8 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map, take } from 'rxjs';
 import { finishBoot } from './boot';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { Auth, supabase } from './auth';
+import { Auth } from './auth';
+import { activeSponsors, siteSettings } from './data/site';
 import { ProtestBell } from './components/protest-bell';
 import { Lang, saveLang } from './i18n';
 import { Live } from './live';
@@ -81,27 +82,17 @@ export class App {
     inject(Router).events.pipe(filter((e) => e instanceof NavigationEnd), take(1)).subscribe(() => finishBoot());
     if (!this.bare) this.live.start();
     // спонсор подвала — после настроек: на аварийном сайте подвала нет, лишний запрос не нужен
-    const loadSponsor = () =>
-      supabase
-        .from('sponsors')
-        .select('name, url')
-        .eq('tier', 'general')
-        .eq('active', true)
-        .order('sort')
-        .limit(1)
-        .maybeSingle()
-        .then(({ data }) => this.general.set(data));
-    if (!this.bare)
-      supabase
-        .from('app_settings')
-        .select('discord_invite, twitch_channel, emergency')
-        .single()
-        .then(({ data }) => {
-          this.discord.set(data?.discord_invite ?? null);
-          this.twitch.set(data?.twitch_channel ?? null);
-          this.emergency.set(!!data?.emergency);
-          if (!data?.emergency) loadSponsor();
-        });
+    if (!this.bare) {
+      siteSettings().then(async data => {
+        this.discord.set(data?.discord_invite ?? null);
+        this.twitch.set(data?.twitch_channel ?? null);
+        this.emergency.set(!!data?.emergency);
+        if (!data?.emergency) {
+          const sponsors = await activeSponsors();
+          this.general.set(sponsors?.find(s => s.tier === 'general') ?? null);
+        }
+      });
+    }
   }
 
   protected onScroll() {

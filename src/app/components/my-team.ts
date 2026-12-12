@@ -305,7 +305,7 @@ export class MyTeam implements OnInit {
     try {
       const blob = await compressImage(file, 512, 200_000);
       const path = `${t.id}/logo.webp`;
-      const up = await supabase.storage.from('team-logos').upload(path, blob, { upsert: true, contentType: 'image/webp' });
+      const up = await supabase.storage.from('team-logos').upload(path, blob, { upsert: true, cacheControl: '604800', contentType: 'image/webp' });
       if (up.error) throw up.error;
       const url = `${supabase.storage.from('team-logos').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
       await this.run(() => supabase.from('teams').update({ logo_url: url }).eq('id', t.id));
