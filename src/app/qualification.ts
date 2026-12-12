@@ -5,19 +5,24 @@ export type QualificationDay = 1 | 2;
 
 export const registrationRevision = signal(0);
 
+// До миграции 0042 окно в базе открывает расписание. Явное false всегда важнее времени.
+export function checkinEnabled(flag: boolean | undefined, at: string | null | undefined) {
+  return flag ?? (!!at && Date.now() >= Date.parse(at) - 3_600_000);
+}
+
 export function openCheckinDay(stage: QualificationSchedule & {
   status: string;
-  checkin_open: boolean;
-  checkin_open_day2: boolean;
+  checkin_open?: boolean;
+  checkin_open_day2?: boolean;
   checkin_closed: boolean;
   checkin_closed_day2: boolean;
 }, selected: number | null): QualificationDay | null {
   if (stage.qual_day2_at && selected === 2) {
     return stage.qualifying_day === 1 && ['registration', 'qualifying'].includes(stage.status)
-      && stage.checkin_open_day2 && !stage.checkin_closed_day2 ? 2 : null;
+      && checkinEnabled(stage.checkin_open_day2, stage.qual_day2_at) && !stage.checkin_closed_day2 ? 2 : null;
   }
   if (stage.qual_day2_at && selected !== 1) return null;
-  return stage.status === 'registration' && stage.checkin_open && !stage.checkin_closed ? 1 : null;
+  return stage.status === 'registration' && checkinEnabled(stage.checkin_open, stage.starts_at) && !stage.checkin_closed ? 1 : null;
 }
 
 export interface QualificationRegistration {

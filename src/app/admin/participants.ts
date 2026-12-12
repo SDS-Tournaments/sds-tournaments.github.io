@@ -6,7 +6,7 @@ import { litePoll } from '../lite';
 import { notify } from '../notify';
 import { assignGroups } from '../scoring/scoring';
 import { confirmedFirst, GroupMeta, groupLabel, restoreSpot } from '../groups';
-import { onQualificationDay, qualificationCapacity, QualificationDay, qualificationGroupMeta } from '../qualification';
+import { checkinEnabled, onQualificationDay, qualificationCapacity, QualificationDay, qualificationGroupMeta } from '../qualification';
 
 interface Reg {
   profile_id: string;
@@ -79,7 +79,7 @@ const SAVE_PAUSE_MS = 1000;
       @if (canCheckIn()) {
         <div class="checkin">
           <span>Подтвердили участие: <b class="mono">{{ confirmedCount() }}</b> из {{ total() }} · <span class="subtle">{{ checkinNote() }}</span></span>
-          @if (!opened() && !closed()) {
+          @if (manual() && !opened() && !closed()) {
             <button class="btn btn-primary" (click)="openCheckin()" [disabled]="busy()">Открыть подтверждение{{ splitSchedule() ? ' · День ' + day() : '' }}</button>
           } @else {
             <button class="btn btn-primary" (click)="closeAndRebuild()" [disabled]="busy() || !total()">{{ closed() ? 'Перестроить группы ещё раз' : 'Закрыть подтверждение и перестроить группы' }}</button>
@@ -261,6 +261,7 @@ export class AdminParticipants implements OnInit, OnChanges {
   protected readonly status = signal('');
   protected readonly closed = signal(false);
   protected readonly opened = signal(false);
+  protected readonly manual = signal(false);
   /** кто нажал «Я буду» или кого отметил админ */
   protected readonly checked = signal(new Set<string>());
   protected readonly confirmedCount = computed(() => [...this.unassigned(), ...this.groups().flat()].filter((r) => r.status === 'registered' && this.checked().has(r.profile_id)).length);
@@ -320,6 +321,7 @@ export class AdminParticipants implements OnInit, OnChanges {
 
   protected checkinNote() {
     if (this.closed()) return 'закрыто';
+    if (!this.manual() && !this.opened()) return 'откроется за час до старта · для ручного открытия нужна миграция 0042';
     return this.opened() ? 'открыто, пилоты нажимают «Я буду»' : 'ещё не открыто';
   }
 
@@ -417,7 +419,7 @@ export class AdminParticipants implements OnInit, OnChanges {
       .order('created_at');
     if (error) return this.note(error.message, false);
     const { data: st, error: stageError } = await supabase.from('stages')
-      .select('group_meta, group_meta_day2, status, qual_day1_done, checkin_closed, checkin_closed_day2, checkin_open, checkin_open_day2, qual_day2_at')
+      .select('*')
       .eq('id', this.stageId()).single();
     if (version !== this.loadVersion) return false;
     if (stageError) return this.note(stageError.message, false);
@@ -432,7 +434,9 @@ export class AdminParticipants implements OnInit, OnChanges {
     this.status.set(st.status);
     this.firstDayDone.set(st.qual_day1_done);
     this.closed.set(day === 2 ? st.checkin_closed_day2 : st.checkin_closed);
-    this.opened.set(day === 2 ? st.checkin_open_day2 : st.checkin_open);
+    const flag = day === 2 ? st.checkin_open_day2 : st.checkin_open;
+    this.manual.set(typeof flag === 'boolean');
+    this.opened.set(checkinEnabled(flag, day === 2 ? st.qual_day2_at : st.starts_at));
     if (!(await this.loadChecks())) return this.note('Не удалось получить подтверждения. Обновите список.', false);
     const { data: dc } = await supabase.from('pilot_contacts').select('profile_id, discord').in('profile_id', all.map((r) => r.profile_id));
     if (version !== this.loadVersion) return false;

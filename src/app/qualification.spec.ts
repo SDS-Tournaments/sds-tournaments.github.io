@@ -28,6 +28,13 @@ describe('квалификация в два дня', () => {
     expect(openCheckinDay({ ...live, status: 'qual_done' }, 2)).toBeNull();
   });
 
+  it('учитывает старое расписание только до установки ручных флагов', () => {
+    const old = { ...window, starts_at: '2000-01-01', checkin_open: undefined };
+    expect(openCheckinDay(old, 1)).toBe(1);
+    expect(openCheckinDay({ ...old, checkin_open: false }, 1)).toBeNull();
+    expect(openCheckinDay({ ...old, checkin_closed: true }, 1)).toBeNull();
+  });
+
   it('считает места по всем записавшимся с округлением вниз и буфером', () => {
     expect([100, 101, 102].map(qualificationCapacity)).toEqual([55, 55, 56]);
   });

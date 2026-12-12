@@ -8,8 +8,8 @@ interface Stage {
   title_ru: string;
   title_en: string | null;
   starts_at: string | null;
-  checkin_open: boolean;
-  checkin_open_day2: boolean;
+  checkin_open?: boolean;
+  checkin_open_day2?: boolean;
   checkin_closed: boolean;
   checkin_closed_day2: boolean;
   qual_day2_at: string | null;
@@ -56,12 +56,15 @@ export class Checkins {
     const version = ++this.version;
     const poll = SLOW_POLL_MS * (0.8 + Math.random() * 0.4);
     if (document.visibilityState === 'hidden') return this.later(id, poll);
-    const { data } = await supabase
+    const registrations = (fields: string) => supabase
       .from('registrations')
-      .select('qual_day, stage:stages!inner(id, title_ru, title_en, starts_at, status, checkin_open, checkin_open_day2, checkin_closed, qual_day2_at, qualifying_day, checkin_closed_day2)')
+      .select(`qual_day, stage:stages!inner(${fields})`)
       .eq('profile_id', id)
       .eq('status', 'registered')
       .in('stage.status', ['registration', 'qualifying']);
+    const fields = 'id, title_ru, title_en, starts_at, status, checkin_closed, qual_day2_at, qualifying_day, checkin_closed_day2';
+    const result = await registrations(fields + ', checkin_open, checkin_open_day2');
+    const { data } = result.error?.code === '42703' ? await registrations(fields) : result;
     if (version !== this.version) return;
     if (!data) return this.later(id, poll);
     const entries: CheckinEntry[] = [];
@@ -92,9 +95,10 @@ export class Checkins {
     this.failed.set(null);
     clearTimeout(this.timer);
     const version = ++this.version;
-    const { error } = await supabase.rpc('set_qualification_checkin', {
-      p_stage: entry.id, p_day: entry.day, p_confirm: yes,
-    });
+    const row = { stage_id: entry.id, profile_id: id };
+    const { error } = entry.checkin_open !== undefined
+      ? await supabase.rpc('set_qualification_checkin', { p_stage: entry.id, p_day: entry.day, p_confirm: yes })
+      : yes ? await supabase.from('stage_checkins').insert(row) : await supabase.from('stage_checkins').delete().match(row);
     this.busy.set(false);
     if (this.uid() !== id || version !== this.version) return;
     if (error) this.failed.set(entry.id);
