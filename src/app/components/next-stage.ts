@@ -6,6 +6,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { hype, HYPE_STEPS, hypeX } from './hype';
 import { Bolt, makeBolt, pickSide } from './lightning';
 import { Auth, supabase } from '../auth';
+import { Checkins } from '../checkins';
 import { litePoll, SLOW_POLL_MS } from '../lite';
 import { QualificationDay, qualificationChoices, qualificationChoiceError, QualificationSelection, registrationRevision } from '../qualification';
 
@@ -94,13 +95,13 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
       @if (qualDayTwoAt() && startsAt()) {
         <div class="split-schedule">
           <div class="qual-heading" id="qual-label-{{ maskId }}">
-            {{ (choices()?.registered && !between() ? 'signup.qualChoose' : 'home.next.qualifying') | transloco }}
+            {{ (choices()?.registered && !choices()?.selected ? 'signup.qualChoose' : 'home.next.qualifying') | transloco }}
           </div>
           <div class="qual-grid" role="group" [attr.aria-labelledby]="'qual-label-' + maskId" [attr.aria-busy]="savingDay() !== null">
             @for (tile of qualificationTiles(); track tile.day) {
               @let choice = tile.choice;
               <button type="button" class="qual-tile" [class.selected]="choice?.selected" [class.complete]="between() || (dayOneDone() && tile.day === 1)"
-                [disabled]="!choice?.canChoose && !choice?.selected" [attr.aria-disabled]="choice?.selected || savingDay() !== null ? 'true' : null"
+                [disabled]="checkins.busy() || (!choice?.canChoose && !choice?.selected)" [attr.aria-disabled]="choice?.selected || savingDay() !== null ? 'true' : null"
                 [attr.aria-pressed]="choices()?.registered ? !!choice?.selected : null" (click)="selectQualificationDay(tile.day)">
                 <span class="qual-tile-label">
                   {{ 'signup.qualOption' | transloco: { day: tile.day } }}
@@ -129,6 +130,21 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
           </span>
           @if (choiceMessage(); as message) {
             @if (message.error) { <p class="qual-message failed" role="alert">{{ message.key | transloco }}</p> }
+          }
+          @if (checkin(); as entry) {
+            <div class="day attendance" [class.actionable]="entry.open" role="status">
+              <span>
+                <span class="dl">{{ 'signup.qualOption' | transloco: { day: entry.day } }}</span>
+                <span [class.confirmed]="entry.done">{{ (entry.done ? 'checkin.confirmed' : entry.closed ? 'checkin.closed' : entry.open ? 'checkin.prompt' : 'checkin.pending') | transloco }}</span>
+              </span>
+              @if (entry.open) {
+                <button type="button" class="btn" [class.btn-primary]="!entry.done" [class.btn-ghost]="entry.done"
+                  [disabled]="checkins.busy() || savingDay() !== null" (click)="checkins.set(entry, !entry.done)">
+                  {{ (entry.done ? 'checkin.cancel' : 'checkin.yes') | transloco }}
+                </button>
+              }
+            </div>
+            @if (checkins.failed() === entry.id) { <p class="qual-message failed" role="alert">{{ 'checkin.error' | transloco }}</p> }
           }
           @if (battlesAt(); as b) {
             <div class="day battle-date">
@@ -284,6 +300,7 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
       gap: 8px;
       min-width: 0;
       min-height: 104px;
+      width: 100%;
       aspect-ratio: 1.25;
       padding: 11px 12px;
       border: 1px solid var(--hairline-strong);
@@ -301,6 +318,9 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     }
     .qual-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
     .qual-tile.complete { opacity: 0.64; }
+    @media (max-width: 430px) {
+      .qual-tile { aspect-ratio: auto; padding: 10px 8px; gap: 6px; }
+    }
     .qual-tile-label { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 600; font-size: 12px; }
     .qual-check { color: var(--primary); line-height: 1; }
     .qual-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
@@ -309,6 +329,11 @@ const step = (level: number) => (Math.max(1, level) - 1) / (HYPE_STEPS.length - 
     .qual-availability, .qual-message { margin: 0; color: var(--ink-muted); font-size: 12px; }
     .qual-tile.selected .qual-availability { color: var(--primary); }
     .qual-message.failed { color: var(--error); }
+    .day.attendance { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.35; color: var(--ink-muted); }
+    .attendance > span { display: grid; gap: 3px; }
+    .attendance.actionable { background: color-mix(in srgb, var(--primary) 6%, var(--surface-1)); color: var(--ink); }
+    .attendance .confirmed { color: var(--primary); }
+    .attendance .btn { flex: none; padding: 8px 12px; min-height: 36px; font-size: 13px; }
     .qual-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .battle-date { grid-template-columns: max-content 1fr; gap: 8px; align-items: center; }
     .battle-date .dv { justify-self: end; }
@@ -589,6 +614,12 @@ export class NextStage {
   /** регистрация закрыта, этап ещё не начался */
   regClosed = input(false);
   protected readonly auth = inject(Auth);
+  protected readonly checkins = inject(Checkins);
+  protected readonly checkin = computed(() => {
+    const entry = this.checkins.entries().find((item) => item.id === this.stageId());
+    if (this.status() === 'registration') return entry?.day === this.choices()?.selected ? entry : null;
+    return this.status() === 'qualifying' && entry?.day === 2 && this.activeQualDay() === 1 ? entry : null;
+  });
   protected readonly savingDay = signal<QualificationDay | null>(null);
   protected readonly choiceMessage = signal<{ key: string; error: boolean; day?: QualificationDay } | null>(null);
   private readonly profileId = computed(() => this.auth.profile()?.id ?? null);

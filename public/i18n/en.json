@@ -485,6 +485,10 @@
     "noStream": "The stream will start soon."
   },
   "checkin": {
+    "prompt": "Confirm your participation",
+    "confirmed": "✓ Checked in",
+    "closed": "Check-in closed",
+    "pending": "Check-in hasn’t opened yet",
     "title": "{{stage}}: confirm your participation",
     "text": "Press the button if you will be at qualifying. Confirmed drivers go in the first groups.",
     "yes": "I'll be there",
