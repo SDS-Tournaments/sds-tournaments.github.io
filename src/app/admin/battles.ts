@@ -166,6 +166,9 @@ const RESULT_LABEL: Record<string, string> = { normal: '', tech_loss: 'техп�
               <button class="btn btn-ghost small test" (click)="testProtest()" [disabled]="busy()">Тест: протест от проигравшего последней дуэли</button>
             }
             <button class="btn btn-ghost danger small" (click)="wipe()" [disabled]="busy()">Удалить сетку</button>
+            @if (canRebuild()) {
+              <button class="btn btn-secondary small" (click)="rebuild()" [disabled]="busy()">Перестроить по квалификации</button>
+            }
           </header>
           <app-bracket-tree
             [battles]="battles()"
@@ -250,6 +253,7 @@ export class AdminBattles implements OnInit, OnDestroy {
   readonly qualDone = input(true);
   readonly split = input(false);
   readonly canBuild = input(true);
+  readonly canRebuild = input(false);
   /** этап перешёл в «Парные заезды» */
   readonly started = output<void>();
 
@@ -390,6 +394,36 @@ export class AdminBattles implements OnInit, OnDestroy {
     this.started.emit();
     await this.load();
     this.note(`Сетка Top ${size} построена`, true);
+  }
+
+  async rebuild() {
+    if (!this.canRebuild() || this.busy()) return;
+    const size = this.size();
+    if (this.standings().length < 2) return this.note('Для сетки нужно минимум два пилота с результатом квалификации.', false);
+    if (!confirm(
+      'Перестроить сетку по текущим результатам квалификации? Все текущие пары, голоса судей, решения и протесты будут удалены. Это действие нельзя отменить.',
+    )) return;
+    const stageId = this.stageId();
+    const now = new Date().toISOString();
+    const rows = buildBracket(this.standings().map((r) => r.id), size, this.qualPlace()).map((r) => ({
+      stage_id: stageId,
+      round: r.round,
+      slot: r.slot,
+      leader_id: r.leader,
+      chaser_id: r.chaser,
+      winner_id: r.winner,
+      status: r.done ? 'done' : 'pending',
+      result: r.bye ? 'bye' : null,
+      decided_at: r.done ? now : null,
+    }));
+    this.busy.set(true);
+    const { error } = await supabase.rpc('rebuild_battles', { p_stage: stageId, p_rows: rows });
+    this.busy.set(false);
+    if (error) return this.note(error.message, false);
+    this.selected.set(null);
+    this.live.setTarget(null);
+    await this.load();
+    this.note(`Сетка перестроена по текущей квалификации · Top ${size}`, true);
   }
 
   async submit(b: Battle) {
