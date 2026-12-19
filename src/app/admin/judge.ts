@@ -122,7 +122,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
           [qualDone]="allQualified()"
           [split]="!!st.qual_day2_at"
           [canBuild]="!st.qual_day2_at || st.status === 'qual_done'"
-          [canRebuild]="live.chief() && st.status === 'battles' && allQualified()"
+          [canRebuild]="live.chief() && ['battles', 'qual_done'].includes(st.status) && allQualified()"
           (started)="load()"
         />
       } @else if (waitingForDayTwo()) {
