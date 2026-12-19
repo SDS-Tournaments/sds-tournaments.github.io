@@ -483,6 +483,7 @@
   "emergency": {
     "note": "The site is temporarily in light mode: stream and groups only. The full version will be back soon.",
     "staffLogin": "Staff login",
+    "groupsError": "Could not load the groups. Refresh the page.",
     "noStream": "The stream will start soon."
   },
   "checkin": {

@@ -28,7 +28,11 @@ import { StageGroups } from './stage-groups';
       }
       @if (live.stage(); as s) {
         @if (s.status === 'qualifying') {
-          <app-stage-groups class="card" [stageId]="s.id" [status]="s.status" [poll]="240000" />
+          @defer (on immediate) {
+            <app-stage-groups class="card" [stageId]="s.id" [status]="s.status" [poll]="240000" />
+          } @error {
+            <p role="alert">{{ 'emergency.groupsError' | transloco }}</p>
+          }
         }
       }
       @if (discord(); as d) {

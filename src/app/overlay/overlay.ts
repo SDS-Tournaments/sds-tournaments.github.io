@@ -13,6 +13,8 @@ import enText from '../../../public/i18n/en.json';
 const ACH_TEXT = { ru: ruText.ach, en: enText.ach } as Record<'ru' | 'en', Record<string, { icon: string; name: string }>>;
 import { compareRow } from './compare';
 import { forceNoir } from '../theme';
+import { OverlayPodium } from './podium';
+import { PollStrip, PollView } from './poll-strip';
 import { mockStage } from './mock';
 import { countsFor, loadPredictionCounts, PredictionCount } from '../predict';
 import { currentDuel, DEFAULT_STATE, LANG_SWAP_FULL_MS, LANG_SWAP_MS, OVERLAY_TEXT, OverlayState, Widget } from './state';
@@ -45,13 +47,6 @@ interface Battle extends TreeBattle {
   decided_at: string | null;
   deferred_at?: string | null;
 }
-interface PollView {
-  total: number;
-  options: { k: string; label: string; pct: number }[];
-  /** правильный вариант (только в показе итога после закрытия) */
-  correct: string | null;
-  guessed: number;
-}
 interface Stage extends Partial<QualificationSchedule> {
   id: number;
   ord: number;
@@ -71,7 +66,7 @@ const FLASH_MS = 10_000;
 // Плашки для OBS: прозрачный фон 1920×1080. ?only=widget — один виджет на отдельный источник
 @Component({
   selector: 'app-overlay',
-  imports: [BracketTree, PilotCard],
+  imports: [BracketTree, PilotCard, OverlayPodium, PollStrip],
   template: `
     <div class="screen" [class.preview]="preview" [class.flip]="flip()" [attr.data-skin]="skin()" [style.--ui]="(state().size ?? 100) / 100">
       @if (preview && state().mock) { <div class="mock-badge">ТЕСТ · вымышленные данные (в OBS — без этой метки)</div> }
@@ -211,28 +206,13 @@ const FLASH_MS = 10_000;
       <!-- Прогноз зрителей (только парные): живое распределение голосов; после решения судей — «угадали N%» -->
       @if (show('poll') && pollView(); as v) {
         <!-- парные: полоска выезжает из-за плашки дуэли и стоит над ней; слева — за лидера, справа — за чейзера -->
-        <div class="w poll-strip" [class.closed]="!!v.correct" [class.win-l]="v.correct === 'leader'" [class.win-r]="v.correct === 'chaser'" [style.bottom.px]="stripBottom()" [style.width.px]="duelW() || null" animate.enter="strip-in" animate.leave="strip-out">
-          <span class="ps-label">
-            @if (v.correct) { {{ t().pollGuessed }}: <b>{{ v.guessed }}%</b> } @else { {{ t().pollTitle }} · {{ t().pollHint }} }
-          </span>
-          <div class="ps-row">
-            @let lp = revealX() ?? (v.total ? v.options[0].pct : 50);
-            <span class="ps-v" [class.hit]="v.correct === 'leader'" [class.dim]="v.correct && v.correct !== 'leader'">{{ revealX() !== null ? round(lp) : v.options[0].pct }}%</span>
-            <span class="ps-bar" [class.empty]="!v.total" [style.--x0.%]="lp">
-              <span class="l" [class.hit]="v.correct === 'leader'" [class.dim]="v.correct && v.correct !== 'leader'" [style.--heat.%]="lp" [style.--p]="lp"></span>
-              <span class="r" [class.hit]="v.correct === 'chaser'" [class.dim]="v.correct && v.correct !== 'chaser'" [style.--heat.%]="100 - lp" [style.--p]="100 - lp"></span>
-              <!-- нет голосов — нет и столкновения -->
-              @if (v.total) {
-                <i class="clash" aria-hidden="true"></i>
-                <!-- искры от столкновения: разлетаются веером и гаснут, по кругу с разной задержкой -->
-                <span class="sparks" aria-hidden="true">
-                  @for (k of sparks; track $index) { <i [style.--a.deg]="k.a" [style.--l.px]="k.l" [style.--d.ms]="k.d" [style.--t.ms]="k.t"></i> }
-                </span>
-              }
-            </span>
-            <span class="ps-v" [class.hit]="v.correct === 'chaser'" [class.dim]="v.correct && v.correct !== 'chaser'">{{ revealX() !== null ? 100 - round(lp) : v.options[1].pct }}%</span>
-          </div>
-        </div>
+        <app-poll-strip
+          class="w poll-strip" [attr.data-skin]="skin()" [class.closed]="!!v.correct"
+          [class.win-l]="v.correct === 'leader'" [class.win-r]="v.correct === 'chaser'"
+          [view]="v" [t]="t()" [revealX]="revealX()"
+          [style.bottom.px]="stripBottom()" [style.width.px]="duelW() || null"
+          animate.enter="strip-in" animate.leave="strip-out"
+        />
       }
 
       <!-- Карточки дуэли: сравнение сил -->
@@ -278,23 +258,7 @@ const FLASH_MS = 10_000;
       <!-- Подиум -->
       @if (show('podium') && podium().length) {
         <div class="w full" animate.enter="in-fade" animate.leave="out-fade">
-          <div class="full-in podium">
-            <h2>{{ t().podium }}</h2>
-            <div class="steps">
-              @for (pp of podiumOrder(); track pp.id) {
-                <!-- тумбы вырастают по очереди 3 → 2 → 1, сверху приземляются карточки пилотов;
-                     карточка победителя через пару секунд становится карточкой чемпиона, и к ней прилетает новая звезда -->
-                <div class="step" [class]="'p' + pp.place">
-                  <div class="who">
-                    @if (podCard(pp.id, pp.place); as c) {
-                      <app-pilot-card [d]="c" [downloadable]="false" [fresh]="pp.place === 1 && champUp()" />
-                    }
-                  </div>
-                  <span class="block"><span class="num">{{ pp.place }}</span></span>
-                </div>
-              }
-            </div>
-          </div>
+          <app-overlay-podium class="full-in podium" [heading]="t().podium" [places]="podiumOrder()" [champUp]="champUp()" />
         </div>
       }
 
@@ -500,13 +464,6 @@ export class Overlay implements OnInit {
       guessed: 0,
     };
   });
-  /** искры вспышки прогноза: угол разлёта, дальность, задержка и длительность (детерминированно, без рандома) */
-  protected readonly sparks = Array.from({ length: 14 }, (_, i) => ({
-    a: -180 + ((i * 137) % 360),
-    l: 34 + ((i * 29) % 46),
-    d: (i * 97) % 700,
-    t: 420 + ((i * 53) % 260),
-  }));
   protected readonly pollView = computed(() => this.pollReveal() ?? this.pollLive());
   /** высота плашки дуэли (у стилей разная) — полоска прогноза встаёт ровно над ней, чуть заходя за край */
   private readonly duelEl = viewChild<ElementRef<HTMLElement>>('duelEl');
@@ -557,14 +514,13 @@ export class Overlay implements OnInit {
       ...(third ? [{ id: third.winner_id!, place: 3 }] : []),
     ];
   });
-  /** порядок на пьедестале: 2 — 1 — 3 */
   /** карточки пилотов подиума */
   // counted — итоги этапа уже были в базе, когда грузили карточки (значит, сегодняшняя победа в них уже учтена)
   private readonly pc = signal<{ ids: string; cards: Record<string, CardData>; counted: boolean } | null>(null);
   /** победитель уже «повышен» до карточки чемпиона (через пару секунд после показа подиума) */
   protected readonly champUp = signal(false);
   /** карточка на подиуме; у победителя до «повышения» — без сегодняшней победы */
-  protected podCard(id: string, place: number): CardData | null {
+  private podCard(id: string, place: number): CardData | null {
     const pc = this.pc();
     const c = pc?.cards[id];
     if (!c || place !== 1) return c ?? null;
@@ -572,7 +528,12 @@ export class Overlay implements OnInit {
     const before = pc!.counted ? Math.max(0, c.wins - 1) : c.wins;
     return { ...c, wins: this.champUp() ? before + 1 : before };
   }
-  protected readonly podiumOrder = computed(() => [2, 1, 3].map((pl) => this.podium().find((x) => x.place === pl)).filter((x) => !!x));
+  /** Порядок на пьедестале 2 — 1 — 3. Сохраняем карточки между обновлениями таймера. */
+  protected readonly podiumOrder = computed(() =>
+    [2, 1, 3].map((pl) => this.podium().find((x) => x.place === pl))
+      .filter((x) => !!x)
+      .map((x) => ({ ...x, card: this.podCard(x.id, x.place) })),
+  );
 
   constructor() {
     // подиум показан — через 2.8 с карточка победителя превращается в чемпионскую
@@ -715,7 +676,6 @@ export class Overlay implements OnInit {
   /** позиция стыка во время итога дуэли (% за лидера); null — обычный режим */
   protected readonly revealX = signal<number | null>(null);
   private revealFrame = 0;
-  protected readonly round = Math.round;
 
   /**
    * Итог голосования. Для дуэли — стык катится к проигравшему, проценты считаются вместе с ним:

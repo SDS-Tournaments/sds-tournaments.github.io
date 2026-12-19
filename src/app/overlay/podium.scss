@@ -1,0 +1,79 @@
+:host {
+  display: grid;
+  justify-items: center;
+  gap: 36px;
+}
+h2 {
+  font-size: 28px;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.steps {
+  display: flex;
+  align-items: flex-end;
+  isolation: isolate;
+  gap: 28px;
+}
+.step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.p3 { --tone: 208, 139, 82; --t: 0.3s; }
+.p2 { --tone: 223, 230, 234; --t: 0.95s; }
+.p1 { --tone: 245, 215, 122; --t: 1.7s; }
+.block {
+  width: 258px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px 12px 0 0;
+  border: 1px solid rgb(var(--tone));
+  border-bottom: 0;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(var(--tone), 0.42), rgba(var(--tone), 0.04));
+  transform-origin: bottom;
+  animation: pd-grow 650ms cubic-bezier(0.2, 0.9, 0.3, 1.15) var(--t) both;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%);
+    transform: translateX(-120%);
+    animation: pd-glint 3.5s ease-in-out calc(var(--t) + 1.2s) infinite;
+  }
+}
+.num {
+  font: 400 64px 'Russo One', var(--font);
+  color: rgb(var(--tone));
+  text-shadow: 0 0 30px rgba(var(--tone), 0.6);
+  animation: pd-slam 500ms cubic-bezier(0.3, 1.5, 0.5, 1) calc(var(--t) + 0.35s) both;
+}
+.who {
+  transform-origin: bottom;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  animation: pd-land 700ms cubic-bezier(0.3, 1.4, 0.5, 1) calc(var(--t) + 0.45s) both;
+}
+
+.p2 .who, .p3 .who { scale: 0.86; margin-top: -62px; }
+.p1 .block { width: 300px; height: 150px; }
+.p2 .block { height: 105px; }
+.p3 .block { height: 70px; }
+@keyframes pd-grow {
+  from { transform: scaleY(0); }
+}
+@keyframes pd-glint {
+  0%, 60% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+@keyframes pd-slam {
+  from { opacity: 0; transform: scale(2.4); }
+}
+@keyframes pd-land {
+  from { opacity: 0; transform: translateY(-120px); }
+}

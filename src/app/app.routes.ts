@@ -1,13 +1,12 @@
 import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
 import { staffGuard } from './auth';
-import { Home } from './pages/home';
 
 /** публичная страница — подгрузить заранее (preload.ts) */
 const P = { preload: true };
 
 export const routes: Routes = [
-  { path: '', component: Home },
+  { path: '', loadComponent: () => import('./pages/home').then((m) => m.Home) },
   { path: 'standings', data: P, title: 'Зачёт сезона', loadComponent: () => import('./pages/standings').then((m) => m.Standings) },
   { path: 'stages', data: P, title: 'Этапы сезона', loadComponent: () => import('./pages/stages').then((m) => m.Stages) },
   { path: 'stages/:id', data: P, loadComponent: () => import('./pages/stage').then((m) => m.StagePage) },
