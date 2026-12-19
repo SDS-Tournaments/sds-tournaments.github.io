@@ -81,6 +81,18 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
         @if (mode() === 'qual') { <button class="btn btn-ghost small" (click)="announce()" [disabled]="busy()" title="Отправить в Discord: какая группа едет и какая готовится. Бот делает это сам, когда на трассу выходит новая группа">📣 Группы в Discord</button> }
       </header>
 
+      @if (st.qual_day2_at && mode() === 'qual') {
+        <nav class="day-switch" role="tablist" aria-label="День квалификации">
+          @for (day of qualificationDays; track day) {
+            <button type="button" role="tab" [class.on]="activeDay() === day" [attr.aria-selected]="activeDay() === day"
+              (click)="selectDay(day)">Квалификация · День {{ day }}</button>
+          }
+        </nav>
+        @if (activeDay() !== eventDay()) {
+          <p class="warn">Открыт день {{ activeDay() }}. Можно исправлять уже сохранённые оценки. Управление очередью доступно только в текущий день.</p>
+        }
+      }
+
       <!-- кто за пультом: место (критерий) и «главный»; список подключённых судей -->
       <div class="crew card">
         <span class="lbl">Я оцениваю</span>
@@ -170,7 +182,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
                     <!-- у главного судьи подпись заменяет кнопка: колонка узкая, иначе ник не виден -->
                     @if (!live.chief()) { <span class="ns">неявка</span> }
                   </div>
-                  @if (live.chief()) { <button class="qact back" (click)="restore(r)" [disabled]="busy()" title="Неявка — вернуть в очередь">Вернуть</button> }
+                  @if (live.chief() && activeDay() === eventDay()) { <button class="qact back" (click)="restore(r)" [disabled]="busy()" title="Неявка — вернуть в очередь">Вернуть</button> }
                 } @else {
                   <button class="qrow" [class.cur]="r.profile_id === current()?.profile_id" [class.done]="isDone(r.profile_id)" (click)="pick(r.profile_id)">
                     <span class="num mono">
@@ -190,7 +202,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
                     <button class="qact transfer-btn" title="Сменить группу" [attr.aria-label]="'Сменить группу · ' + r.profile?.nickname"
                       [disabled]="busy()" (click)="openMove(transfer, r)">⇄</button>
                   }
-                  @if (live.chief() && !ran(r.profile_id)) { <button class="qact" title="Неявка" aria-label="Неявка" (click)="noShow(r)" [disabled]="busy()">✕</button> }
+                  @if (live.chief() && activeDay() === eventDay() && !ran(r.profile_id)) { <button class="qact" title="Неявка" aria-label="Неявка" (click)="noShow(r)" [disabled]="busy()">✕</button> }
                 }
               </li>
             }
@@ -258,7 +270,7 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
               </form>
             }
 
-            @if (live.chief()) {
+            @if (live.chief() && activeDay() === eventDay()) {
               <div class="incidents">
                 @if (canTransfer()) {
                   <button class="btn btn-secondary transfer-btn" (click)="openMove(transfer, c)" [disabled]="busy()">⇄ Сменить группу</button>
@@ -337,6 +349,9 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
     .card { padding: 20px; }
     .h { font-size: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; }
 
+    .day-switch { display: flex; width: fit-content; gap: 4px; padding: 4px; margin: 14px 0; border: 1px solid var(--hairline); border-radius: var(--r-pill); background: var(--surface-1); }
+    .day-switch button { border: 0; border-radius: var(--r-pill); padding: 9px 16px; background: transparent; color: var(--ink-muted); font: 500 14px var(--font); cursor: pointer; }
+    .day-switch button.on { background: var(--primary); color: var(--surface-1); }
     .attendance { display: flex; justify-content: space-between; align-items: center; color: var(--ink-muted); font-size: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
     .attendance b, .attendance .mono { color: var(--primary); }
     .attendance .unavailable { color: var(--warning); }
@@ -434,6 +449,7 @@ export class AdminJudge implements OnInit, OnDestroy {
   protected readonly pilotInfo = computed(() => new Map(this.regs().map((r) => [r.profile_id, { nickname: r.profile?.nickname ?? '?', start_number: r.profile?.start_number ?? null }])));
   protected readonly live = inject(JudgeLive);
   protected readonly seats = SEATS;
+  protected readonly qualificationDays: QualificationDay[] = [1, 2];
   protected readonly seatLabel = SEAT_LABEL;
   protected readonly anyChief = computed(() => this.live.peers().some((p) => p.chief));
   /** общий выбор (judge_live): 'q:<pilot>:<attempt>'; attempt пустой — следующая непроеханная */
@@ -459,8 +475,9 @@ export class AdminJudge implements OnInit, OnDestroy {
   protected form: Record<Crit, number | null> = { angle: null, style: null, line: null };
   private readonly formVersion = signal(0);
   private channel?: RealtimeChannel;
-  protected readonly activeDay = computed<QualificationDay>(() => this.stage()?.qualifying_day === 2 ? 2 : 1);
-  protected readonly waitingForDayTwo = computed(() => betweenQualificationDays(this.stage()));
+  protected readonly activeDay = signal<QualificationDay>(1);
+  protected readonly eventDay = computed<QualificationDay>(() => this.stage()?.qualifying_day === 2 ? 2 : 1);
+  protected readonly waitingForDayTwo = computed(() => this.activeDay() === 2 && betweenQualificationDays(this.stage()));
   private readonly dayRegs = computed(() => this.regs().filter((r) => onQualificationDay(r, !!this.stage()?.qual_day2_at, this.activeDay())));
   private readonly groupMeta = computed(() => qualificationGroupMeta(this.stage(), this.activeDay()));
   protected readonly allQualified = computed(() => this.regs().filter((r) => r.status === 'registered').every((r) => this.isDone(r.profile_id)));
@@ -476,7 +493,7 @@ export class AdminJudge implements OnInit, OnDestroy {
       .filter((r) => r.status === 'registered' || r.status === 'no_show')
       .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)),
   );
-  protected readonly canTransfer = computed(() => this.live.chief() && !this.waitingForDayTwo() &&
+  protected readonly canTransfer = computed(() => this.live.chief() && this.activeDay() === this.eventDay() && !this.waitingForDayTwo() &&
     ['registration', 'qualifying'].includes(this.stage()?.status ?? ''));
   protected readonly moving = signal<Reg | null>(null);
   protected readonly destination = signal<number | null>(null);
@@ -581,7 +598,8 @@ export class AdminJudge implements OnInit, OnDestroy {
     let lastDay: QualificationDay | null = null;
     effect(() => {
       const g = this.activeGroup();
-      const day = this.stage()?.status === 'qualifying' && !this.waitingForDayTwo() ? this.activeDay() : null;
+      const day = this.stage()?.status === 'qualifying' && !this.waitingForDayTwo() &&
+        this.activeDay() === this.eventDay() ? this.activeDay() : null;
       untracked(() => {
         if (!this.loaded) return;
         if (day && day === lastDay && g !== null && g !== lastGroup && this.live.chief() && this.mode() === 'qual') notify('groups', Number(this.id()));
@@ -645,6 +663,13 @@ export class AdminJudge implements OnInit, OnDestroy {
       .subscribe();
   }
 
+  protected selectDay(day: QualificationDay) {
+    this.activeDay.set(day);
+    this.daySelected = true;
+    this.live.setTarget(null);
+    this.msg.set(null);
+  }
+
   ngOnDestroy() {
     if (this.channel) supabase.removeChannel(this.channel);
   }
@@ -658,7 +683,10 @@ export class AdminJudge implements OnInit, OnDestroy {
       supabase.from('stages').select('id, title_ru, status, weights, judges, bracket_size, warmup, starts_at, qual_day2_at, qualifying_day, qual_day1_done, group_meta, group_meta_day2').eq('id', id).single(),
     ]);
     // названия групп могли поменять на странице участников
-    if (st.data) this.stage.set(st.data);
+    if (st.data) {
+      this.stage.set(st.data);
+      if (!this.daySelected) this.activeDay.set(st.data.qualifying_day === 2 ? 2 : 1);
+    }
     this.regs.set((regs.data ?? []) as unknown as Reg[]);
     this.runs.set(runs.data ?? []);
     const w = new Map<string, number>();
@@ -667,6 +695,7 @@ export class AdminJudge implements OnInit, OnDestroy {
     this.loaded = true;
   }
   private loaded = false;
+  private daySelected = false;
 
   protected gl(no: number | null) {
     return no === null ? 'Без группы' : groupLabel(no, this.groupMeta());
