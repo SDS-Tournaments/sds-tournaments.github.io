@@ -36,6 +36,11 @@
           },
           "configurations": {
             "production": {
+              "subresourceIntegrity": true,
+              "deployUrl": "/",
+              "optimization": {
+                "styles": { "minify": true, "inlineCritical": false }
+              },
               "budgets": [
                 {
                   "type": "initial",

@@ -28,8 +28,9 @@ export class AuthCallback implements OnInit {
   protected error = signal<string | null>(null);
 
   async ngOnInit() {
-    const err = await this.auth.finishLogin(location.hash);
-    history.replaceState(null, '', location.pathname); // убрать токен из адресной строки
+    const token = location.hash;
+    history.replaceState(history.state, '', location.pathname);
+    const err = await this.auth.finishLogin(token);
     if (err) this.error.set(err);
     else this.router.navigateByUrl('/me');
   }

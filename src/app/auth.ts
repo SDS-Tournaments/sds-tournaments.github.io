@@ -7,7 +7,11 @@ import type { Legacy } from './scoring/scoring';
 import { SUPABASE_KEY, SUPABASE_URL } from './supabase.config';
 import { trackedFetch } from './boot';
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: trackedFetch } });
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  // Одноразовый код Steam обрабатывает только /auth/callback через finishLogin.
+  auth: { detectSessionInUrl: false },
+  global: { fetch: trackedFetch },
+});
 
 export interface Profile {
   id: string;

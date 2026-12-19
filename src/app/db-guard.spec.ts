@@ -7,6 +7,32 @@ const res = (status: number) => Promise.resolve(new Response('[]', { status }));
 describe('db-guard', () => {
   beforeEach(() => resetGuard());
 
+  it('при 429 сразу учитывает Retry-After и не снимает паузу из-за параллельного ответа', async () => {
+    let finish!: (response: Response) => void;
+    const pending = guardedFetch(URL_DB, undefined, () => new Promise(resolve => (finish = resolve)));
+    const start = Date.now();
+    const limited = new Response(null, { status: 429, headers: { 'Retry-After': '90' } });
+    expect(await guardedFetch(URL_DB, undefined, async () => limited)).toBe(limited);
+    finish(new Response('[]'));
+    await pending;
+    expect(dbBusyUntil()).toBeGreaterThanOrEqual(start + 90_000);
+    const next = vi.fn(() => res(200));
+    await expect(guardedFetch(URL_DB, undefined, next)).rejects.toThrow();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('при 429 принимает HTTP-дату и даёт паузу даже без заголовка', async () => {
+    const until = new Date(Date.now() + 120_000).toUTCString();
+    for (const header of [until, null]) {
+      resetGuard();
+      const start = Date.now();
+      await guardedFetch(URL_DB, undefined, async () => new Response(null, {
+        status: 429, headers: header ? { 'Retry-After': header } : {},
+      }));
+      expect(dbBusyUntil()).toBeGreaterThanOrEqual(header ? Date.parse(header) : start + 24_000);
+    }
+  });
+
   it('3 ошибки базы подряд — пауза, запросы не уходят; после паузы и успеха — снова открыто', async () => {
     const next = vi.fn(() => res(522));
     for (let i = 0; i < 3; i++) await guardedFetch(URL_DB, undefined, next);

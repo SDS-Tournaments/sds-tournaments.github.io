@@ -16,6 +16,18 @@ async function read(path, headers = {}) {
   return response;
 }
 
+// Ограничиваем и фактически полученные байты, даже когда нет Content-Length.
+async function readImage(response, limit) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of response.body) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) throw new Error('Image too large for Pages');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, bytes);
+}
+
 async function mirror(table, column, bucket, filename) {
   const query = table + '?select=id,' + column + '&' + column + '=not.is.null' + (table === 'stages' ? '&status=neq.draft' : '');
   const rows = await (await read('/rest/v1/' + query, { apikey: SUPABASE_KEY })).json();
@@ -23,14 +35,14 @@ async function mirror(table, column, bucket, filename) {
   for (const row of rows) {
     if (deadline.aborted) break;
     const url = row[column];
-    if (!Number.isSafeInteger(row.id)) continue;
+    if (!Number.isSafeInteger(row.id) || typeof url !== 'string') continue;
     const path = bucket + '/' + row.id + '/' + filename + '.webp?v=';
     if (!url.startsWith(prefix + path)) continue;
     const version = url.slice((prefix + path).length);
     if (!/^\d{13}$/.test(version)) continue;
     try {
       const response = await read('/storage/v1/object/public/' + path + version);
-      const source = Buffer.from(await response.arrayBuffer());
+      const source = await readImage(response, table === 'teams' ? 512 * 1024 : 2 * 1024 * 1024);
       const image = sharp(source, { limitInputPixels: 24_000_000 });
       if ((await image.metadata()).format !== 'webp') throw new Error('Expected WebP');
       const data = table === 'teams'

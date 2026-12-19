@@ -2,19 +2,28 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Sad Drift Series — онлайн-чемпионат по дрифту в CarX Drift Racing Online 2</title>
+  <meta name="referrer" content="strict-origin">
+  <!-- Angular помещает карту контрольных сумм перед base. Политика действует до первого исполняемого скрипта. -->
   <base href="/">
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    base-uri 'self';
+    object-src 'none';
+    form-action 'self';
+    script-src 'self' 'wasm-unsafe-eval';
+    script-src-attr 'none';
+    style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+    font-src 'self' data: https://fonts.gstatic.com;
+    img-src 'self' data: blob: https:;
+    media-src 'self' blob: https://dghjrbxffsmmdalzdycz.supabase.co https://oqmepaxnccxqupemvewy.supabase.co;
+    frame-src 'self' https://player.twitch.tv;
+    connect-src 'self' blob: data: https://fonts.googleapis.com https://fonts.gstatic.com https://avatars.steamstatic.com https://avatars.akamai.steamstatic.com
+      https://dghjrbxffsmmdalzdycz.supabase.co wss://dghjrbxffsmmdalzdycz.supabase.co
+      https://oqmepaxnccxqupemvewy.supabase.co wss://oqmepaxnccxqupemvewy.supabase.co">
+  <title>Sad Drift Series — онлайн-чемпионат по дрифту в CarX Drift Racing Online 2</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <script>
-    // выбранная тема — сразу, до отрисовки (без вспышки тёмной)
-    try {
-      var t = localStorage.getItem('sds-theme');
-      if (t === 'light') t = 'legend';
-      var bar = { noir: '#000000', bronze: '#000000', silver: '#000000', gold: '#000000', elite: '#07040d', legend: '#f1eee7' }[t];
-      if (bar) { document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]').content = bar; }
-    } catch (e) {}
-  </script>
+  <script src="/sds-boot.js"></script>
   <meta name="description" content="Sad Drift Series (SDS) — онлайн-чемпионат по дрифту в CarX Drift Racing Online 2: этапы сезона, квалификация, парные дуэли Top 32, личный и командный зачёт, профили и карточки пилотов. Вход через Steam.">
   <meta name="keywords" content="Sad Drift Series, SDS, дрифт, турнир по дрифту, чемпионат по дрифту, CarX Drift Racing Online 2, CarX DRO2, онлайн дрифт, парные заезды">
   <meta name="robots" content="index, follow">
@@ -81,6 +90,7 @@
       background: var(--canvas, #000); transition: opacity 600ms ease, visibility 600ms;
       animation: boot0 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
     }
+    html[data-overlay] #boot { display: none; }
     #boot.done { opacity: 0; visibility: hidden; }
     #boot .w {
       /* элегантно: Inter, широкая разрядка; незалитая часть — та же буква, едва видная (контур у Inter даёт внутренние линии) */
@@ -95,7 +105,6 @@
     @keyframes boot0 { to { --b0: 30%; } }
   </style>
   <div id="boot" aria-hidden="true"><span class="w">SAD</span><p class="s">Sad Drift Series</p></div>
-  <script>if (location.pathname.indexOf('/overlay') === 0) document.getElementById('boot').remove();</script>
   <app-root></app-root>
 </body>
 </html>

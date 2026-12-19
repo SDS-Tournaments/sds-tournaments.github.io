@@ -21,15 +21,30 @@ const priority = () => /^\/(admin|judge|commentator|broadcast|overlay)/.test(loc
 const isDb = (url: string) => url.includes('/rest/v1/');
 const urlOf = (input: RequestInfo | URL) => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 
-function failed() {
+function failed(retryAfterMs?: number) {
   fails++;
+  const now = Date.now();
+  // Несколько запросов часто завершаются одновременно. Пауза растёт один раз за волну.
+  if (dbBusyUntil() > now) {
+    if (retryAfterMs) dbBusyUntil.update(until => Math.max(until, now + retryAfterMs));
+    return;
+  }
   // после паузы хватает одной неудачи, чтобы снова закрыться (база ещё не поднялась)
-  if (fails < FAILS_TO_OPEN && !pause) return;
+  if (retryAfterMs === undefined && fails < FAILS_TO_OPEN && !pause) return;
   pause = Math.min(pause ? pause * 2 : BASE_PAUSE, MAX_PAUSE);
-  dbBusyUntil.set(Date.now() + pause * (0.8 + Math.random() * 0.4));
+  const delay = Math.max(pause * 0.8, retryAfterMs ?? 0);
+  dbBusyUntil.set(now + delay + Math.random() * pause * 0.4);
+}
+
+function retryAfterMs(value: string | null) {
+  if (!value) return 0;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
 function ok() {
+  // Успех ранее отправленного запроса не должен отменять Retry-After.
+  if (dbBusyUntil() > Date.now()) return;
   fails = 0;
   pause = 0;
   if (dbBusyUntil()) dbBusyUntil.set(0);
@@ -42,19 +57,24 @@ export async function guardedFetch(input: RequestInfo | URL, init: RequestInit |
   const t0 = Date.now();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-  init?.signal?.addEventListener('abort', () => ctl.abort());
+  const caller = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const abort = () => ctl.abort();
+  if (caller?.aborted) abort();
+  else caller?.addEventListener('abort', abort);
   try {
     const res = await next(input, { ...init, signal: ctl.signal });
-    if (res.status >= 500) failed();
+    if (res.status === 429) failed(retryAfterMs(res.headers.get('Retry-After')));
+    else if (res.status >= 500) failed();
     else ok();
     return res;
   } catch (e) {
     // вкладку «заморозили» (фон, сон, телефон в кармане) — таймер сработал сильно позже 12 с: это не база
     const frozen = Date.now() - t0 > TIMEOUT_MS * 1.5;
-    if (!init?.signal?.aborted && !frozen) failed();
+    if (!caller?.aborted && !frozen) failed();
     throw e;
   } finally {
     clearTimeout(timer);
+    caller?.removeEventListener('abort', abort);
   }
 }
 
