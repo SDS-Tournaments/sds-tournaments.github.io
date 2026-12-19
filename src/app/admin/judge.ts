@@ -169,9 +169,14 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
               Загружаем подтверждения…
             }
           </div>
+          <label class="queue-search">
+            <input class="input mono" type="search" inputmode="numeric" autocomplete="off"
+              aria-label="Найти пилота по стартовому номеру" placeholder="Поиск по номеру"
+              [ngModel]="numberSearch()" (ngModelChange)="numberSearch.set($event)" />
+          </label>
           <ol>
-            @for (r of rows(); track r.profile_id; let i = $index) {
-              @if (i === 0 || r.group_no !== rows()[i - 1].group_no) {
+            @for (r of filteredRows(); track r.profile_id; let i = $index) {
+              @if (i === 0 || r.group_no !== filteredRows()[i - 1].group_no) {
                 <li class="ghead" [class.buf]="isBuffer(r.group_no)">{{ gl(r.group_no) }}</li>
               }
               <li class="qline">
@@ -205,6 +210,8 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
                   @if (live.chief() && activeDay() === eventDay() && !ran(r.profile_id)) { <button class="qact" title="Неявка" aria-label="Неявка" (click)="noShow(r)" [disabled]="busy()">✕</button> }
                 }
               </li>
+            } @empty {
+              <li class="queue-empty">{{ numberSearch() ? 'Пилот с таким номером не найден' : 'В очереди пока нет пилотов' }}</li>
             }
           </ol>
         </aside>
@@ -355,6 +362,9 @@ const SEAT_LABEL = Object.fromEntries(SEATS.map((s) => [s.key, s.label])) as Rec
     .attendance { display: flex; justify-content: space-between; align-items: center; color: var(--ink-muted); font-size: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
     .attendance b, .attendance .mono { color: var(--primary); }
     .attendance .unavailable { color: var(--warning); }
+    .queue-search { display: block; padding: 10px 0; }
+    .queue-search .input { width: 100%; min-height: 38px; padding: 8px 10px; font-size: 13px; }
+    .queue-empty { padding: 16px 8px; color: var(--ink-muted); font-size: 12px; }
     .qrow .num { display: flex; align-items: center; justify-content: space-between; }
     .confirmed, .attendance b { font: 700 14px/1 var(--font); }
     .queue ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 70vh; overflow-y: auto; }
@@ -493,6 +503,12 @@ export class AdminJudge implements OnInit, OnDestroy {
       .filter((r) => r.status === 'registered' || r.status === 'no_show')
       .sort((a, b) => (a.queue_order ?? 1e9) - (b.queue_order ?? 1e9)),
   );
+  protected readonly numberSearch = signal('');
+  protected readonly filteredRows = computed(() => {
+    const query = this.numberSearch().replace(/\D/g, '');
+    const rows = this.rows();
+    return query ? rows.filter(r => String(r.profile?.start_number ?? '').includes(query)) : rows;
+  });
   protected readonly canTransfer = computed(() => this.live.chief() && this.activeDay() === this.eventDay() && !this.waitingForDayTwo() &&
     ['registration', 'qualifying'].includes(this.stage()?.status ?? ''));
   protected readonly moving = signal<Reg | null>(null);
