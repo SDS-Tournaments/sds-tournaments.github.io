@@ -19,7 +19,7 @@ export function sharedRead<T>(load: () => Promise<T>) {
 }
 
 export const siteSettings = sharedRead(async () => {
-  const { data } = await supabase.from('app_settings').select('discord_invite, twitch_channel, emergency, next_mod_url').single();
+  const { data } = await supabase.from('app_settings').select('discord_invite, twitch_channel, emergency').single();
   return data;
 });
 

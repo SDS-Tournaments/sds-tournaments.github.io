@@ -41,7 +41,7 @@
 | `sponsors` | name, logo_url, url, tier, active, starts_at, ends_at, on_overlay, sort | активные — все / admin |
 | `protests` (0003) | battle_id, stage_id, profile_id, video_url, reason, status, admin_comment, resolved_*, notified_at (0008) | сам и штаб / пилот (insert), admin |
 | `overlay_state` | id=1, state jsonb (см. [overlay.md](overlay.md)) | все / staff |
-| `app_settings` | id=1, twitch_channel, regulation_ru/en, regulation_version, **discord_invite** (0017), **next_mod_url** (0034) | все / admin |
+| `app_settings` | id=1, twitch_channel, regulation_ru/en, regulation_version, **discord_invite** (0017), устаревшее поле ссылки на мод (не используется) | все / admin |
 | `private_settings` | id=1, discord_webhook_url (RU), **discord_webhook_en** (0018), **discord_webhook_test**, **discord_test_mode** (0026) | admin / admin |
 
 ## Функции и триггеры
@@ -110,6 +110,7 @@
 | 0040 | Пункт 2.1 регламента на RU/EN: две зачётные попытки, прогрев по решению организаторов, формат объявляется на брифинге |
 | 0041 | Логотип CarX Technologies и карточка Active со ссылкой на Discord |
 | 0042 | Ручное открытие подтверждения каждого дня, проверка выбранного дня при записи, отключение почасового анонса |
+| 0046 | Убирает из регламента RU/EN партнёрскую вставку в 10.6 и уточняет отсылку в 10.5. Очищает устаревшую ссылку без удаления колонки. До применения миграции обе страницы используют `data/regulation.ts`. |
 | 0024 | Общий пульт судей: `judge_marks` (черновые баллы/голоса, PK stage+target+crit; target `q:<pilot>:<attempt>` / `b:<battle>:<try>`), `judge_live` (общий выбор пилота), только штаб, Realtime |
 | 0021 | Трасса этапа: `stages.track_map_url`, `stages.zones` (jsonb), бакет `tracks` (пишет штаб) |
 

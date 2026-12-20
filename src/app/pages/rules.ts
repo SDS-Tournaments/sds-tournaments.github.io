@@ -2,6 +2,7 @@ import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } fr
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { marked } from 'marked';
 import { supabase } from '../auth';
+import { regulationText } from '../data/regulation';
 import { Loader } from '../components/loader';
 
 // Регламент: Markdown из настроек сайта (RU/EN), оглавление по разделам
@@ -74,8 +75,8 @@ export class Rules implements OnInit {
 
   async ngOnInit() {
     const { data } = await supabase.from('app_settings').select('regulation_ru, regulation_en, regulation_version').single();
-    this.ru.set(data?.regulation_ru ?? '');
-    this.en.set(data?.regulation_en ?? '');
+    this.ru.set(regulationText(data?.regulation_ru));
+    this.en.set(regulationText(data?.regulation_en));
     this.version.set(data?.regulation_version ?? null);
     this.ready.set(true);
   }

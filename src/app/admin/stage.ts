@@ -225,7 +225,7 @@ const CRITS: { key: Crit; label: string }[] = [
 
           <div class="cmap">
             <h3 class="h3">Кастомная карта</h3>
-            <p class="muted small">Если на этапе едут карту, которой нет в игре: укажите название и хотя бы одну ссылку на скачивание. На странице этапа появится блок «Кастомная карта» с инструкцией по установке и ссылкой на канал мода NeXT. Старую ссылку можно оставить в поле «Старая ссылка» — она сохранится для совместимости.</p>
+            <p class="muted small">Укажите название кастомной карты и хотя бы одну ссылку на скачивание. На странице этапа появятся кнопки скачивания и инструкция по установке. Старая ссылка показывается, если ссылки на Яндекс.Диск и Google Drive не заполнены.</p>
             <div class="cols">
               <label class="field"><span class="lbl">Название карты</span><input class="input" name="cmn" placeholder="SAD City" [(ngModel)]="st.custom_map_name" /></label>
               <label class="field"><span class="lbl">Яндекс.Диск</span><input class="input mono" name="cmy" placeholder="https://disk.yandex.ru/d/…" [(ngModel)]="st.custom_map_yandex_url" /></label>
